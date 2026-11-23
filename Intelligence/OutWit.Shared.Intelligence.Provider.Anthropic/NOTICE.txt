@@ -1,0 +1,8 @@
+OutWit.Shared.Intelligence.Provider.Anthropic
+Copyright 2020-2026 Dmitry Ratner
+Project home: https://ratner.io/
+
+OutWit.Shared.Intelligence.Provider.Anthropic is part of the OutWit ecosystem.
+
+This package depends on the Anthropic .NET SDK (https://github.com/anthropics/anthropic-sdk-csharp),
+which is licensed under its own terms. See its license for attribution requirements.

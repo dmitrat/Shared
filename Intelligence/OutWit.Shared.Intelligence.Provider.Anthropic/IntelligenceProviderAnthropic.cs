@@ -1,0 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Anthropic;
+using Anthropic.Exceptions;
+using Anthropic.Models.Messages;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using OutWit.Shared.Intelligence.Providers;
+
+namespace OutWit.Shared.Intelligence.Provider.Anthropic
+{
+    /// <summary>
+    /// Sends structured requests to the Claude Messages API through the official SDK and reports the answer or a
+    /// categorized failure. Vendor error bodies and the key never leave it: failures carry a category and a status,
+    /// logs carry metrics only.
+    /// </summary>
+    public sealed class IntelligenceProviderAnthropic : IIntelligenceProvider
+    {
+        #region Constants
+
+        /// <summary>
+        /// The provider key.
+        /// </summary>
+        public const string PROVIDER_KEY = "anthropic";
+
+        /// <summary>
+        /// The name shown to people.
+        /// </summary>
+        public const string DISPLAY_NAME = "Claude";
+
+        /// <summary>
+        /// The Messages API's own base URL, used when a connection gives none.
+        /// </summary>
+        public const string DEFAULT_BASE_URL = "https://api.anthropic.com";
+
+        /// <summary>
+        /// The most output tokens one request may ask for: requests are not streamed.
+        /// </summary>
+        public const int MAXIMUM_OUTPUT_TOKENS = 16000;
+
+        private static readonly string[] KNOWN_STOPS = ["end_turn", "max_tokens", "refusal", "tool_use", "pause_turn", "stop_sequence"];
+
+        #endregion
+
+        #region Fields
+
+        private readonly IntelligenceConnection m_connection;
+        private readonly IIntelligenceKeySource m_keys;
+        private readonly HttpClient m_client;
+        private readonly ILogger m_logger;
+
+        #endregion
+
+        #region Constructors
+
+        /// <summary>
+        /// Creates a provider over a connection; the HTTP client is the caller's and is not disposed here.
+        /// </summary>
+        /// <param name="connection">The connection, copied: later changes to it do not reach this provider.</param>
+        /// <param name="keys">Where the key is read, once a request.</param>
+        /// <param name="client">The HTTP client requests go through.</param>
+        /// <param name="logger">Optional safe request metrics.</param>
+        /// <exception cref="ArgumentNullException">A required argument is null.</exception>
+        public IntelligenceProviderAnthropic(IntelligenceConnection connection, IIntelligenceKeySource keys, HttpClient client, ILogger? logger = null)
+        {
+            m_connection = (connection ?? throw new ArgumentNullException(nameof(connection))).Clone();
+            m_keys = keys ?? throw new ArgumentNullException(nameof(keys));
+            m_client = client ?? throw new ArgumentNullException(nameof(client));
+            m_logger = logger ?? NullLogger.Instance;
+        }
+
+        #endregion
+
+        #region Functions
+
+        private async Task<IntelligenceResponse> SendCheckedAsync(IntelligenceRequest request, CancellationToken cancellationToken)
+        {
+            var label = request.Label;
+            var problem = m_connection.Problem();
+            if (problem is not null)
+            {
+                m_logger.LogWarning("Claude connection is not usable; no request was sent");
+                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
+            }
+
+            var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId!.Trim();
+            if (!IntelligenceModelId.IsValid(model))
+                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
+
+            var key = await m_keys.GetKeyAsync(cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(key) || key!.Any(char.IsControl))
+            {
+                m_logger.LogWarning("Claude API key is not available; no request was sent");
+                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
+            }
+
+            var started = DateTimeOffset.UtcNow;
+            m_logger.LogInformation("Claude request started: model {Model}, output token limit {MaximumTokens}", model, request.MaximumOutputTokens);
+            // The official SDK owns the wire format, authentication headers and retries of 408/409/429/5xx and
+            // connection failures; the base URL is always set, so no environment variable can redirect the key.
+            var client = new AnthropicClient
+            {
+                ApiKey = key.Trim(), BaseUrl = m_connection.BaseUrl ?? DEFAULT_BASE_URL, HttpClient = m_client,
+                MaxRetries = m_connection.MaximumRetries, Timeout = m_connection.RequestTimeout
+            };
+            var parameters = new MessageCreateParams
+            {
+                Model = model, MaxTokens = request.MaximumOutputTokens, System = request.Instructions,
+                Messages = [new UserMessageParam { Content = request.Content }]
+            };
+            if (!string.IsNullOrWhiteSpace(request.Schema))
+                parameters = parameters with { OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = Schema(request.Schema) } } };
+            parameters = ThinkingPolicyAnthropic.Apply(parameters, model);
+
+            Message message;
+            try
+            {
+                message = await client.Messages.Create(parameters, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AnthropicApiException exception)
+            {
+                // Vendor error bodies can echo request content; only the status leaves this boundary.
+                var status = (int)exception.StatusCode;
+                m_logger.LogInformation("Claude HTTP response: status {StatusCode} after {DurationMs} ms", status, (DateTimeOffset.UtcNow - started).TotalMilliseconds);
+                throw new IntelligenceTransportException(label, Classify(status), status);
+            }
+            catch (AnthropicIOException)
+            {
+                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Network);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The SDK reports its own request timeout as a cancellation the caller did not ask for.
+                m_logger.LogInformation("Claude request timed out after {DurationMs} ms", (DateTimeOffset.UtcNow - started).TotalMilliseconds);
+                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Timeout);
+            }
+            catch (Exception exception) when (exception is AnthropicInvalidDataException or JsonException)
+            {
+                throw new IntelligenceEnvelopeException(label);
+            }
+            m_logger.LogInformation("Claude response received after {DurationMs} ms", (DateTimeOffset.UtcNow - started).TotalMilliseconds);
+            return Response(message, label);
+        }
+
+        private IntelligenceResponse Response(Message message, string? label)
+        {
+            try
+            {
+                var texts = new List<string>();
+                foreach (var block in message.Content)
+                    if (block.TryPickText(out TextBlock? text))
+                        texts.Add(text.Text);
+                var stop = message.StopReason?.Raw();
+                // Only known categories enter logs; an unrecognized service string can carry arbitrary data.
+                var safeStop = stop is not null && KNOWN_STOPS.Contains(stop) ? stop : "unknown";
+                var response = new IntelligenceResponse
+                {
+                    Stop = stop switch
+                    {
+                        "end_turn" => IntelligenceStopKind.Complete,
+                        "max_tokens" => IntelligenceStopKind.OutputLimit,
+                        "refusal" => IntelligenceStopKind.Refused,
+                        _ => IntelligenceStopKind.Incomplete
+                    },
+                    Text = texts.Count == 1 ? texts[0] : null,
+                    ModelId = message.Model.Raw() ?? string.Empty,
+                    InputTokens = Tokens(message.Usage.InputTokens),
+                    OutputTokens = Tokens(message.Usage.OutputTokens)
+                };
+                m_logger.LogInformation("Claude result: stop {StopReason}, blocks {BlockCount}, text blocks {TextBlocks}, input {InputTokens}, output {OutputTokens}",
+                    safeStop, message.Content.Count, texts.Count, response.InputTokens, response.OutputTokens);
+                return response;
+            }
+            catch (Exception exception) when (exception is AnthropicInvalidDataException or JsonException or InvalidOperationException)
+            {
+                throw new IntelligenceEnvelopeException(label);
+            }
+        }
+
+        private static IntelligenceTransportErrorCode Classify(int status)
+        {
+            return status switch
+            {
+                401 or 403 => IntelligenceTransportErrorCode.AccessDenied,
+                408 => IntelligenceTransportErrorCode.Timeout,
+                429 => IntelligenceTransportErrorCode.Throttled,
+                >= 500 => IntelligenceTransportErrorCode.Unavailable,
+                _ => IntelligenceTransportErrorCode.Rejected
+            };
+        }
+
+        private static Dictionary<string, JsonElement> Schema(string schema)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(schema);
+                return document.RootElement.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal);
+            }
+            catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+            {
+                throw new ArgumentException("The answer's schema is not a JSON object.", nameof(schema));
+            }
+        }
+
+        private static int Tokens(long? count)
+        {
+            return count is >= 0 and <= int.MaxValue ? (int)count.Value : 0;
+        }
+
+        #endregion
+
+        #region IIntelligenceProvider
+
+        /// <inheritdoc />
+        public async Task<IntelligenceResponse> SendAsync(IntelligenceRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.MaximumOutputTokens < 1 || request.MaximumOutputTokens > MAXIMUM_OUTPUT_TOKENS)
+                throw new ArgumentOutOfRangeException(nameof(request), $"The output limit must be between 1 and {MAXIMUM_OUTPUT_TOKENS}.");
+            using (m_logger.BeginScope(new Dictionary<string, object> { ["IntelligenceLabel"] = request.Label ?? string.Empty }))
+                return await SendCheckedAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public string ProviderKey => PROVIDER_KEY;
+
+        /// <inheritdoc />
+        public IntelligenceDescriptor Descriptor => new IntelligenceDescriptor
+        {
+            ProviderKey = PROVIDER_KEY, DisplayName = DISPLAY_NAME, DefaultModelId = m_connection.ModelId
+        };
+
+        #endregion
+    }
+}

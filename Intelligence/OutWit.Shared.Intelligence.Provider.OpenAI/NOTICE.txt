@@ -1,0 +1,8 @@
+OutWit.Shared.Intelligence.Provider.OpenAI
+Copyright 2020-2026 Dmitry Ratner
+Project home: https://ratner.io/
+
+OutWit.Shared.Intelligence.Provider.OpenAI is part of the OutWit ecosystem.
+
+This package speaks the OpenAI-compatible Chat Completions protocol over plain HTTP; it depends on no vendor SDK.
+"OpenAI" is a trademark of OpenAI; the name here says only which protocol the package speaks.
