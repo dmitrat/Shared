@@ -17,6 +17,9 @@ on:
           - OutWit.Shared.Logging.Provider.NewRelic
           - OutWit.Shared.Logging.Provider.Loki
           - OutWit.Shared.Storage.Provider.Disk
+          - OutWit.Shared.Intelligence.Providers
+          - OutWit.Shared.Intelligence.Provider.Anthropic
+          - OutWit.Shared.Intelligence.Provider.OpenAI
       configuration:
         description: 'Build configuration'
         required: false

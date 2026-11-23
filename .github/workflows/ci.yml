@@ -105,6 +105,17 @@ jobs:
               - 'Secrets/OutWit.Shared.Secrets.Providers/**'
             OutWit.Shared.Secrets.Desktop:
               - 'Secrets/**'
+            OutWit.Shared.Intelligence.Providers:
+              - 'Intelligence/OutWit.Shared.Intelligence.Providers/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Providers.Tests/**'
+            OutWit.Shared.Intelligence.Provider.Anthropic:
+              - 'Intelligence/OutWit.Shared.Intelligence.Provider.Anthropic/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Provider.Anthropic.Tests/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Providers/**'
+            OutWit.Shared.Intelligence.Provider.OpenAI:
+              - 'Intelligence/OutWit.Shared.Intelligence.Provider.OpenAI/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Provider.OpenAI.Tests/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Providers/**'
 
   run-tests:
     name: Test ${{ matrix.project }}

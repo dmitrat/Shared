@@ -30,6 +30,9 @@ on:
           - OutWit.Shared.Secrets.Provider.MacOS
           - OutWit.Shared.Secrets.Settings
           - OutWit.Shared.Secrets.Desktop
+          - OutWit.Shared.Intelligence.Providers
+          - OutWit.Shared.Intelligence.Provider.Anthropic
+          - OutWit.Shared.Intelligence.Provider.OpenAI
           - OutWit.Shared.Blazor.Shell
 
 permissions:
