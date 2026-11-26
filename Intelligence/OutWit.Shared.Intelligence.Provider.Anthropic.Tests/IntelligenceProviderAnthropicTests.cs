@@ -147,6 +147,45 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
             Assert.That(body.RootElement.TryGetProperty("output_config", out _), Is.False);
         }
 
+        [Test]
+        public async Task ASchemaClaudeWouldRefuseIsSentAsItTakesItTest()
+        {
+            // A schema written for a server's grammar: an exact count, arguments typed by place, open objects. The
+            // API refuses it with HTTP 400 as it is; the SDKs of other languages cut it so before they send.
+            var handler = new HttpMessageHandlerFixture();
+            var request = Request();
+            request.Schema = """
+                {"type":"object","properties":{"variants":{"type":"array","minItems":8,"maxItems":8,
+                 "items":{"type":"object","properties":{"bug":{"type":"string"},"args":{"type":"array","prefixItems":[{"type":"integer"}],"items":{}}},
+                 "required":["bug","args"]}}},"required":["variants"]}
+                """;
+            await Provider(handler).SendAsync(request);
+            using var body = JsonDocument.Parse(handler.RequestJson);
+            var schema = body.RootElement.GetProperty("output_config").GetProperty("format").GetProperty("schema");
+            var variants = schema.GetProperty("properties").GetProperty("variants");
+            var text = schema.GetRawText();
+            Assert.Multiple(() =>
+            {
+                Assert.That(schema.GetProperty("additionalProperties").GetBoolean(), Is.False);
+                Assert.That(variants.GetProperty("items").GetProperty("additionalProperties").GetBoolean(), Is.False);
+                Assert.That(text, Does.Not.Contain("\"minItems\"").And.Not.Contain("\"maxItems\"").And.Not.Contain("\"prefixItems\""));
+                Assert.That(variants.GetProperty("description").GetString(), Is.EqualTo("{maxItems: 8, minItems: 8}"), "the count is said to the model");
+                Assert.That(schema.GetProperty("required")[0].GetString(), Is.EqualTo("variants"));
+            });
+        }
+
+        [Test]
+        public async Task ASchemaClaudeTakesIsSentAsItIsTest()
+        {
+            var handler = new HttpMessageHandlerFixture();
+            var request = Request();
+            await Provider(handler).SendAsync(request);
+            using var body = JsonDocument.Parse(handler.RequestJson);
+            using var asked = JsonDocument.Parse(request.Schema);
+            Assert.That(body.RootElement.GetProperty("output_config").GetProperty("format").GetProperty("schema").GetRawText(),
+                Is.EqualTo(JsonSerializer.Serialize(asked.RootElement)));
+        }
+
         #endregion
 
         #region Response Tests

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Anthropic;
@@ -199,7 +200,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         {
             try
             {
-                using var document = JsonDocument.Parse(schema);
+                // Cut to what Claude's structured outputs take first: the C# SDK sends a schema as it is given.
+                var cut = SchemaPolicyAnthropic.Cut(JsonNode.Parse(schema) as JsonObject ?? throw new InvalidOperationException("not an object"));
+                using var document = JsonDocument.Parse(cut.ToJsonString());
                 return document.RootElement.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal);
             }
             catch (Exception exception) when (exception is JsonException or InvalidOperationException)

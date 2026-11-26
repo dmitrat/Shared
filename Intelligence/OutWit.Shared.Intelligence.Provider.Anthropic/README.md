@@ -3,7 +3,11 @@
 Claude for OutWit hosts, behind the vendor-neutral contract of `OutWit.Shared.Intelligence.Providers`, through the
 official Anthropic SDK.
 
-- **Structured answers:** a request's JSON schema becomes the Messages API's `output_config.format`.
+- **Structured answers:** a request's JSON schema becomes the Messages API's `output_config.format`, cut to what
+  Claude's structured outputs take (1.1.1), as Anthropic's Python and TypeScript SDKs cut it: every object closed,
+  `oneOf` read as `anyOf`, and the constraints Claude refuses with HTTP 400 (an array's counts but a minimum of 0
+  or 1, items by place, a number's bounds, a string's length and pattern, a format it does not know) said in the
+  field's description instead. The caller checks the answer against its own schema.
 - **Thinking kept out of the answer's limit:** thinking tokens count against the same output limit, so every model
   that thinks by default is asked to think least (`between_tools`, `disabled`, or `effort: low`, by family; dated
   snapshots included). Earlier models keep their default, which is no thinking.
