@@ -9,6 +9,7 @@ that carries no vendor text and no credential.
 | Type | What |
 |---|---|
 | `IIntelligenceProvider` | `SendAsync(IntelligenceRequest)` returns an `IntelligenceResponse`: the text (when the model gave one text part), why it stopped, the model and the tokens |
+| `IntelligenceRequest` | the instructions, the content, the answer's JSON schema, the output limit, a model; and (1.1.0) how much the model may think (`IntelligenceReasoning`: `Default`, `None`, `Low`, `Medium`, `High`), a temperature and a seed, each sent where the service takes it |
 | `IIntelligenceProviderFactory` | makes a provider over an `IntelligenceConnection` (base URL, default model, retries, timeout) and an `IIntelligenceKeySource`; cheap, so a host may make one per request |
 | `IIntelligenceKeySource` | where a provider reads its key, once a request: the operating system's credential store on a desktop, the key a job brought on a server, none for a local server |
 | `IIntelligenceProviderPlugin` | the plugin marker (`IWitPlugin` with a `Key`); its `Initialize` registers the vendor's factory |

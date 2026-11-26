@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Anthropic.Models.Messages;
+using OutWit.Shared.Intelligence.Providers;
 
 namespace OutWit.Shared.Intelligence.Provider.Anthropic
 {
@@ -31,13 +32,25 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         #region Functions
 
         /// <summary>
-        /// Gives the request the thinking setting that suits its model.
+        /// Gives the request the thinking setting that suits its model, or the effort the caller asked for. A caller's
+        /// low, medium or high is Claude's effort of that name, the model's own thinking left as it is; none and
+        /// default are this policy's least thinking (Claude's latest models cannot turn it off altogether).
         /// </summary>
         /// <param name="parameters">The request without a thinking setting.</param>
         /// <param name="model">The model the request is sent to.</param>
+        /// <param name="reasoning">What the caller asked for.</param>
         /// <returns>The request, with its thinking or effort set when its model needs it.</returns>
-        internal static MessageCreateParams Apply(MessageCreateParams parameters, string model)
+        internal static MessageCreateParams Apply(MessageCreateParams parameters, string model, IntelligenceReasoning reasoning = IntelligenceReasoning.Default)
         {
+            var effort = reasoning switch
+            {
+                IntelligenceReasoning.Low => Effort.Low,
+                IntelligenceReasoning.Medium => Effort.Medium,
+                IntelligenceReasoning.High => Effort.High,
+                _ => (Effort?)null
+            };
+            if (effort is { } asked)
+                return parameters with { OutputConfig = new OutputConfig { Format = parameters.OutputConfig?.Format, Effort = asked } };
             if (Matches(model, BETWEEN_TOOLS))
                 return parameters with { Thinking = new ThinkingConfigBetweenTools() };
             if (Matches(model, DISABLED))

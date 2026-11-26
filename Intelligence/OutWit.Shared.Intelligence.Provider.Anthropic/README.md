@@ -7,6 +7,10 @@ official Anthropic SDK.
 - **Thinking kept out of the answer's limit:** thinking tokens count against the same output limit, so every model
   that thinks by default is asked to think least (`between_tools`, `disabled`, or `effort: low`, by family; dated
   snapshots included). Earlier models keep their default, which is no thinking.
+- **A caller's effort (1.1.0):** a request's `Reasoning` of `Low`, `Medium` or `High` is Claude's `effort` of that
+  name, the model's own thinking left as it is; `Default` and `None` are the least thinking above (the latest
+  models cannot turn it off altogether). A request's `Temperature` and `Seed` are not sent: Claude's API takes no
+  sampling parameters (from API version 2026-10-21 it refuses them on every model).
 - **Retries** of 408, 409, 429, 5xx and dropped connections, by the SDK, as many as the connection allows.
 - **Nothing leaks:** a failure carries a category and the HTTP status, never the vendor's body; logs carry
   metrics (model, status, duration, tokens, a known stop reason), never content or the key. The base URL is always

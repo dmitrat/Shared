@@ -20,7 +20,10 @@ namespace OutWit.Shared.Intelligence.Providers
                    string.Equals(Content, other.Content, StringComparison.Ordinal) &&
                    string.Equals(Schema, other.Schema, StringComparison.Ordinal) &&
                    MaximumOutputTokens.Is(other.MaximumOutputTokens) &&
-                   string.Equals(ModelId, other.ModelId, StringComparison.Ordinal);
+                   string.Equals(ModelId, other.ModelId, StringComparison.Ordinal) &&
+                   Reasoning == other.Reasoning &&
+                   Temperature.Is(other.Temperature) &&
+                   Seed == other.Seed;
         }
 
         /// <inheritdoc />
@@ -29,7 +32,7 @@ namespace OutWit.Shared.Intelligence.Providers
             return new IntelligenceRequest
             {
                 Label = Label, Instructions = Instructions, Content = Content, Schema = Schema,
-                MaximumOutputTokens = MaximumOutputTokens, ModelId = ModelId
+                MaximumOutputTokens = MaximumOutputTokens, ModelId = ModelId, Reasoning = Reasoning, Temperature = Temperature, Seed = Seed
             };
         }
 
@@ -67,6 +70,26 @@ namespace OutWit.Shared.Intelligence.Providers
         /// A model chosen for this request, or null for the connection's default.
         /// </summary>
         public string? ModelId { get; set; }
+
+        /// <summary>
+        /// How much the model may think before it answers; <see cref="IntelligenceReasoning.Default"/> leaves the
+        /// provider's choice. Thinking counts against <see cref="MaximumOutputTokens"/>: a model that thinks to the
+        /// limit stops with <see cref="IntelligenceStopKind.OutputLimit"/> and no answer, and the same request with
+        /// <see cref="IntelligenceReasoning.None"/> is the usual way on.
+        /// </summary>
+        public IntelligenceReasoning Reasoning { get; set; }
+
+        /// <summary>
+        /// The sampling temperature, or null for the service's default. Sent where the service takes one (the
+        /// OpenAI-compatible servers); Claude's API takes none and its provider sends none.
+        /// </summary>
+        public double? Temperature { get; set; }
+
+        /// <summary>
+        /// The sampling seed, or null for none. Sent where the service takes one (the OpenAI-compatible servers, among
+        /// them Ollama and LM Studio, where a seed with a fixed temperature repeats an answer); Claude's API takes none.
+        /// </summary>
+        public int? Seed { get; set; }
 
         #endregion
     }

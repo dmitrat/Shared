@@ -184,6 +184,13 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             messages.Add(new JsonObject { ["role"] = "user", ["content"] = request.Content });
             var body = new JsonObject { ["model"] = model, ["messages"] = messages, ["stream"] = false };
             body[IsOpenAI() ? "max_completion_tokens" : "max_tokens"] = request.MaximumOutputTokens;
+            // The protocol's own control of thinking; Ollama and LM Studio honour it too (none turns the thinking off).
+            if (request.Reasoning != IntelligenceReasoning.Default)
+                body["reasoning_effort"] = EffortOf(request.Reasoning);
+            if (request.Temperature is { } temperature)
+                body["temperature"] = temperature;
+            if (request.Seed is { } seed)
+                body["seed"] = seed;
             if (!string.IsNullOrWhiteSpace(request.Schema))
             {
                 JsonNode? schema;
@@ -205,6 +212,15 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             }
             return body.ToJsonString();
         }
+
+        private static string EffortOf(IntelligenceReasoning reasoning) => reasoning switch
+        {
+            IntelligenceReasoning.None => "none",
+            IntelligenceReasoning.Low => "low",
+            IntelligenceReasoning.Medium => "medium",
+            IntelligenceReasoning.High => "high",
+            _ => throw new ArgumentOutOfRangeException(nameof(reasoning), reasoning, "a reasoning that sends no effort")
+        };
 
         private IntelligenceResponse Response(string text, string? label)
         {
@@ -316,6 +332,10 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 throw new ArgumentNullException(nameof(request));
             if (request.MaximumOutputTokens < 1 || request.MaximumOutputTokens > MAXIMUM_OUTPUT_TOKENS)
                 throw new ArgumentOutOfRangeException(nameof(request), $"The output limit must be between 1 and {MAXIMUM_OUTPUT_TOKENS}.");
+            if (request.Temperature is { } temperature && (!double.IsFinite(temperature) || temperature < 0))
+                throw new ArgumentOutOfRangeException(nameof(request), "The temperature must be a finite number of at least 0.");
+            if (!Enum.IsDefined(request.Reasoning))
+                throw new ArgumentOutOfRangeException(nameof(request), "The reasoning is not one of IntelligenceReasoning's.");
             using (m_logger.BeginScope(new Dictionary<string, object> { ["IntelligenceLabel"] = request.Label ?? string.Empty }))
             {
                 if (m_connection.Problem() is not null)

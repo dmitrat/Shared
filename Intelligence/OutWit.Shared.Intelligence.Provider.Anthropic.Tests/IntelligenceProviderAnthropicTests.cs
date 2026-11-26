@@ -82,17 +82,55 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
         [TestCase("claude-opus-5-5-preview", null, null)]
         public async Task EachModelThinksLeastWithinTheAnswerLimitTest(string model, string? thinking, string? effort)
         {
+            await AssertThinking(model, IntelligenceReasoning.Default, thinking, effort);
+            await AssertThinking(model, IntelligenceReasoning.None, thinking, effort);
+        }
+
+        [TestCase(IntelligenceReasoning.Low, "low")]
+        [TestCase(IntelligenceReasoning.Medium, "medium")]
+        [TestCase(IntelligenceReasoning.High, "high")]
+        public async Task AnEffortTheCallerAsksForIsClaudesOwnAndTheModelsThinkingStaysTest(IntelligenceReasoning reasoning, string effort)
+        {
+            foreach (var model in new[] { "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5" })
+                await AssertThinking(model, reasoning, null, effort);
+        }
+
+        [Test]
+        public async Task NoSamplingParameterIsSentForClaudesApiTakesNoneTest()
+        {
+            var handler = new HttpMessageHandlerFixture();
+            var request = Request();
+            request.Temperature = 0.7;
+            request.Seed = 7;
+            await Provider(handler).SendAsync(request);
+            using var body = JsonDocument.Parse(handler.RequestJson);
+            Assert.That(new[] { "temperature", "seed", "top_p", "top_k" }.Where(name => body.RootElement.TryGetProperty(name, out _)), Is.Empty);
+        }
+
+        [Test]
+        public void AReasoningThatIsNotOneOfTheContractsIsAnArgumentErrorTest()
+        {
+            var handler = new HttpMessageHandlerFixture();
+            var request = Request();
+            request.Reasoning = (IntelligenceReasoning)9;
+            Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await Provider(handler).SendAsync(request));
+            Assert.That(handler.RequestJson, Is.Null.Or.Empty, "nothing sent");
+        }
+
+        private static async Task AssertThinking(string model, IntelligenceReasoning reasoning, string? thinking, string? effort)
+        {
             var handler = new HttpMessageHandlerFixture();
             var request = Request();
             request.ModelId = model;
+            request.Reasoning = reasoning;
             await Provider(handler).SendAsync(request);
             using var body = JsonDocument.Parse(handler.RequestJson);
             var root = body.RootElement;
             var output = root.GetProperty("output_config");
             Assert.Multiple(() =>
             {
-                Assert.That(root.TryGetProperty("thinking", out var sent) ? sent.GetProperty("type").GetString() : null, Is.EqualTo(thinking));
-                Assert.That(output.TryGetProperty("effort", out var level) ? level.GetString() : null, Is.EqualTo(effort));
+                Assert.That(root.TryGetProperty("thinking", out var sent) ? sent.GetProperty("type").GetString() : null, Is.EqualTo(thinking), $"{model}, {reasoning}");
+                Assert.That(output.TryGetProperty("effort", out var level) ? level.GetString() : null, Is.EqualTo(effort), $"{model}, {reasoning}");
                 Assert.That(output.GetProperty("format").GetProperty("type").GetString(), Is.EqualTo("json_schema"), "the answer's schema stays");
             });
         }

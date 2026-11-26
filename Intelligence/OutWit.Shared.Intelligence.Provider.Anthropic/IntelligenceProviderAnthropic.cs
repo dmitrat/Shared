@@ -115,7 +115,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             };
             if (!string.IsNullOrWhiteSpace(request.Schema))
                 parameters = parameters with { OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = Schema(request.Schema) } } };
-            parameters = ThinkingPolicyAnthropic.Apply(parameters, model);
+            // The request's temperature and seed are not sent: Claude's API takes no sampling parameters.
+            parameters = ThinkingPolicyAnthropic.Apply(parameters, model, request.Reasoning);
 
             Message message;
             try
@@ -223,6 +224,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 throw new ArgumentNullException(nameof(request));
             if (request.MaximumOutputTokens < 1 || request.MaximumOutputTokens > MAXIMUM_OUTPUT_TOKENS)
                 throw new ArgumentOutOfRangeException(nameof(request), $"The output limit must be between 1 and {MAXIMUM_OUTPUT_TOKENS}.");
+            if (!Enum.IsDefined(request.Reasoning))
+                throw new ArgumentOutOfRangeException(nameof(request), "The reasoning is not one of IntelligenceReasoning's.");
             using (m_logger.BeginScope(new Dictionary<string, object> { ["IntelligenceLabel"] = request.Label ?? string.Empty }))
                 return await SendCheckedAsync(request, cancellationToken).ConfigureAwait(false);
         }

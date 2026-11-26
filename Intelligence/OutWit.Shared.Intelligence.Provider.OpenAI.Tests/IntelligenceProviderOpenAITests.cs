@@ -243,12 +243,52 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
             schema.Schema = "[1, 2]";
             var limit = Request();
             limit.MaximumOutputTokens = 0;
+            var negative = Request();
+            negative.Temperature = -0.1;
+            var infinite = Request();
+            infinite.Temperature = double.PositiveInfinity;
+            var reasoning = Request();
+            reasoning.Reasoning = (IntelligenceReasoning)9;
             Assert.Multiple(() =>
             {
                 Assert.ThrowsAsync<ArgumentException>(async () => await Provider(server, LOCAL, KEY).SendAsync(schema));
                 Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await Provider(server, LOCAL, KEY).SendAsync(limit));
+                Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await Provider(server, LOCAL, KEY).SendAsync(negative));
+                Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await Provider(server, LOCAL, KEY).SendAsync(infinite));
+                Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await Provider(server, LOCAL, KEY).SendAsync(reasoning));
                 Assert.That(server.Calls, Is.Zero);
             });
+        }
+
+        [TestCase(IntelligenceReasoning.None, "none")]
+        [TestCase(IntelligenceReasoning.Low, "low")]
+        [TestCase(IntelligenceReasoning.Medium, "medium")]
+        [TestCase(IntelligenceReasoning.High, "high")]
+        public async Task ARequestsReasoningTemperatureAndSeedAreTheProtocolsOwnTest(IntelligenceReasoning reasoning, string effort)
+        {
+            var server = new ChatServerFixture();
+            var request = Request();
+            request.Reasoning = reasoning;
+            request.Temperature = 0.7;
+            request.Seed = 20261124;
+            await Provider(server, LOCAL, KEY).SendAsync(request);
+            using var body = JsonDocument.Parse(server.RequestJson);
+            var root = body.RootElement;
+            Assert.Multiple(() =>
+            {
+                Assert.That(root.GetProperty("reasoning_effort").GetString(), Is.EqualTo(effort));
+                Assert.That(root.GetProperty("temperature").GetDouble(), Is.EqualTo(0.7));
+                Assert.That(root.GetProperty("seed").GetInt32(), Is.EqualTo(20261124));
+            });
+        }
+
+        [Test]
+        public async Task ARequestThatSaysNothingOfThemSendsNoReasoningTemperatureOrSeedTest()
+        {
+            var server = new ChatServerFixture();
+            await Provider(server, LOCAL, KEY).SendAsync(Request());
+            using var body = JsonDocument.Parse(server.RequestJson);
+            Assert.That(new[] { "reasoning_effort", "temperature", "seed" }.Where(name => body.RootElement.TryGetProperty(name, out _)), Is.Empty);
         }
 
         [Test]

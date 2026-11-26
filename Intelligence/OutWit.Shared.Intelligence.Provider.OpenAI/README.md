@@ -14,6 +14,11 @@ Plain HTTP, no vendor SDK.
 - **Structured answers:** a request's JSON schema becomes `response_format: json_schema`.
 - **The output limit** goes as `max_completion_tokens` to OpenAI's own service (its newer models refuse `max_tokens`)
   and as `max_tokens` to every other server.
+- **Thinking, temperature and seed (1.1.0):** a request's `Reasoning` goes as `reasoning_effort` (`none`, `low`,
+  `medium`, `high`; nothing for `Default`), which Ollama and LM Studio honour too (`none` turns a model's thinking
+  off; Ollama ignores its own `think` field on this endpoint); `Temperature` and `Seed` go as `temperature` and
+  `seed` when set. A model that thinks to the output limit stops with `OutputLimit` and no answer: the same request
+  with `Reasoning = None` is the usual way on.
 - **Retries** of 408, 409, 429, 5xx and dropped connections, as many as the connection allows, waiting what the
   service's `Retry-After` asks (at most 30 s) or 0.5 s doubling to 8 s. A refused request (other 4xx) and a timeout
   are not retried.

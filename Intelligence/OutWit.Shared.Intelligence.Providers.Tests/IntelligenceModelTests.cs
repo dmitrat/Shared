@@ -12,15 +12,22 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         {
             var request = new IntelligenceRequest
             {
-                Label = "planning", Instructions = "i", Content = "c", Schema = "{}", MaximumOutputTokens = 100, ModelId = "m"
+                Label = "planning", Instructions = "i", Content = "c", Schema = "{}", MaximumOutputTokens = 100, ModelId = "m",
+                Reasoning = IntelligenceReasoning.Low, Temperature = 0.7, Seed = 7
             };
             var clone = request.Clone();
             Assert.Multiple(() =>
             {
                 Assert.That(clone.Is(request), Is.True);
                 Assert.That(clone, Is.Not.SameAs(request));
+                Assert.That((clone.Reasoning, clone.Temperature, clone.Seed), Is.EqualTo((IntelligenceReasoning.Low, (double?)0.7, (int?)7)));
                 Assert.That(request.With(item => item.Content, "other").Is(request), Is.False);
                 Assert.That(request.With(item => item.Label, null).Is(request), Is.False);
+                Assert.That(request.With(item => item.Reasoning, IntelligenceReasoning.None).Is(request), Is.False);
+                Assert.That(request.With(item => item.Temperature, null).Is(request), Is.False);
+                Assert.That(request.With(item => item.Temperature, 0.2).Is(request), Is.False);
+                Assert.That(request.With(item => item.Seed, 8).Is(request), Is.False);
+                Assert.That(new IntelligenceRequest().Reasoning, Is.EqualTo(IntelligenceReasoning.Default), "a request leaves the provider's choice unless it says otherwise");
             });
         }
 
