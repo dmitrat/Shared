@@ -19,6 +19,9 @@ Plain HTTP, no vendor SDK.
   off; Ollama ignores its own `think` field on this endpoint); `Temperature` and `Seed` go as `temperature` and
   `seed` when set. A model that thinks to the output limit stops with `OutputLimit` and no answer: the same request
   with `Reasoning = None` is the usual way on.
+- **The least thinking a model takes (1.1.1):** OpenAI's own models differ in it (gpt-5.1 and later `none`, gpt-5
+  `minimal`, the o-series `low`), so a request with `Reasoning = None` that OpenAI's own service refuses (HTTP 400) is
+  asked again with `minimal`, then `low`; a refusal of all three is the refusal. Other servers get `none` once.
 - **Retries** of 408, 409, 429, 5xx and dropped connections, as many as the connection allows, waiting what the
   service's `Retry-After` asks (at most 30 s) or 0.5 s doubling to 8 s. A refused request (other 4xx) and a timeout
   are not retried.
