@@ -48,6 +48,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests.Fixtures
             Calls++;
             Url = request.RequestUri;
             RequestJson = await request.Content!.ReadAsStringAsync(cancellationToken);
+            Requests.Add(RequestJson);
             Authorization = request.Headers.Authorization is { } authorization ? authorization.Scheme + " " + authorization.Parameter : null;
             if (Hang)
                 await Task.Delay(Timeout.Infinite, cancellationToken);
@@ -76,6 +77,8 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests.Fixtures
         public Uri? Url { get; private set; }
 
         public string RequestJson { get; private set; } = string.Empty;
+
+        public List<string> Requests { get; } = [];
 
         public string? Authorization { get; private set; }
 

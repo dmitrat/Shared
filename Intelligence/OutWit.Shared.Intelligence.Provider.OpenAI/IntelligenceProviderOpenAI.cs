@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -60,6 +61,10 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         private const string OPENAI_HOST = "api.openai.com";
 
         private static readonly string[] KNOWN_FINISHES = ["stop", "length", "content_filter", "tool_calls", "function_call"];
+
+        // OpenAI's own models differ in the least thinking they take: gpt-5.1 and later none, gpt-5 minimal, the
+        // o-series low. A request for none that one of them refuses is asked again with the next.
+        private static readonly string[] LEAST_EFFORTS = ["none", "minimal", "low"];
 
         #endregion
 
@@ -176,7 +181,26 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             }
         }
 
-        private string Body(IntelligenceRequest request, string model)
+        // A request for no thinking to OpenAI's own service goes with the least effort the model takes; any other as it is.
+        private async Task<IntelligenceResponse> SendLeastAsync(IntelligenceRequest request, string model, CancellationToken cancellationToken)
+        {
+            if (request.Reasoning != IntelligenceReasoning.None || !IsOpenAI())
+                return await SendCheckedAsync(request, Body(request, model), cancellationToken).ConfigureAwait(false);
+
+            for (var step = 0; ; step++)
+            {
+                try
+                {
+                    return await SendCheckedAsync(request, Body(request, model, LEAST_EFFORTS[step]), cancellationToken).ConfigureAwait(false);
+                }
+                catch (IntelligenceTransportException exception) when (exception.StatusCode == (int)HttpStatusCode.BadRequest && step + 1 < LEAST_EFFORTS.Length)
+                {
+                    m_logger.LogInformation("The service refused the effort {Effort}; asked again with {Next}", LEAST_EFFORTS[step], LEAST_EFFORTS[step + 1]);
+                }
+            }
+        }
+
+        private string Body(IntelligenceRequest request, string model, string? effort = null)
         {
             var messages = new JsonArray();
             if (!string.IsNullOrWhiteSpace(request.Instructions))
@@ -186,7 +210,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             body[IsOpenAI() ? "max_completion_tokens" : "max_tokens"] = request.MaximumOutputTokens;
             // The protocol's own control of thinking; Ollama and LM Studio honour it too (none turns the thinking off).
             if (request.Reasoning != IntelligenceReasoning.Default)
-                body["reasoning_effort"] = EffortOf(request.Reasoning);
+                body["reasoning_effort"] = effort ?? EffortOf(request.Reasoning);
             if (request.Temperature is { } temperature)
                 body["temperature"] = temperature;
             if (request.Seed is { } seed)
@@ -346,11 +370,10 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId!.Trim();
                 if (!IntelligenceModelId.IsValid(model))
                     throw new IntelligenceTransportException(request.Label, IntelligenceTransportErrorCode.NotConfigured);
-                var body = Body(request, model);
                 m_logger.LogInformation("Request started: model {Model}, output token limit {MaximumTokens}", model, request.MaximumOutputTokens);
                 try
                 {
-                    return await SendCheckedAsync(request, body, cancellationToken).ConfigureAwait(false);
+                    return await SendLeastAsync(request, model, cancellationToken).ConfigureAwait(false);
                 }
                 catch (IntelligenceEnvelopeException exception) when (exception.Label is null && request.Label is not null)
                 {

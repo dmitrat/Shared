@@ -283,6 +283,50 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
         }
 
         [Test]
+        public async Task NoThinkingAtOpenAIsOwnServiceGoesWithTheLeastEffortTheModelTakesTest()
+        {
+            var server = new ChatServerFixture().Then(HttpStatusCode.BadRequest, """{"error":{"message":"Unsupported value: 'none'"}}""").Then(HttpStatusCode.OK, ChatServerFixture.Answer());
+            var request = Request();
+            request.Reasoning = IntelligenceReasoning.None;
+
+            var response = await Provider(server, null, KEY).SendAsync(request);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Efforts(server), Is.EqualTo(new[] { "none", "minimal" }), "gpt-5 takes minimal where gpt-5.1 takes none");
+                Assert.That(response.Stop, Is.EqualTo(IntelligenceStopKind.Complete));
+            });
+        }
+
+        [Test]
+        public void NoThinkingRefusedAtEveryLeastEffortEndsInTheRefusalTest()
+        {
+            var server = new ChatServerFixture().Then(HttpStatusCode.BadRequest, "{}");
+            var request = Request();
+            request.Reasoning = IntelligenceReasoning.None;
+
+            var refused = Assert.ThrowsAsync<IntelligenceTransportException>(async () => await Provider(server, null, KEY).SendAsync(request));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((refused!.Code, refused.StatusCode), Is.EqualTo((IntelligenceTransportErrorCode.Rejected, (int?)400)));
+                Assert.That(Efforts(server), Is.EqualTo(new[] { "none", "minimal", "low" }), "the o-series' least is low; no more is tried");
+            });
+        }
+
+        [TestCase(LOCAL, IntelligenceReasoning.None)]
+        [TestCase(null, IntelligenceReasoning.Medium)]
+        public void AnyOtherRefusalIsTheRefusalAtOnceTest(string? baseUrl, IntelligenceReasoning reasoning)
+        {
+            var server = new ChatServerFixture().Then(HttpStatusCode.BadRequest, "{}");
+            var request = Request();
+            request.Reasoning = reasoning;
+
+            Assert.ThrowsAsync<IntelligenceTransportException>(async () => await Provider(server, baseUrl, KEY).SendAsync(request));
+            Assert.That(server.Calls, Is.EqualTo(1), "a lab's server takes none; a refused effort the caller chose is the caller's");
+        }
+
+        [Test]
         public async Task ARequestThatSaysNothingOfThemSendsNoReasoningTemperatureOrSeedTest()
         {
             var server = new ChatServerFixture();
@@ -324,6 +368,15 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
         #region Tools
 
         private static Task NoDelay(TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        private static string[] Efforts(ChatServerFixture server)
+        {
+            return server.Requests.Select(json =>
+            {
+                using var body = JsonDocument.Parse(json);
+                return body.RootElement.GetProperty("reasoning_effort").GetString()!;
+            }).ToArray();
+        }
 
         private static IntelligenceConnection Connection(string? baseUrl, int retries = 2, TimeSpan? timeout = null)
         {
