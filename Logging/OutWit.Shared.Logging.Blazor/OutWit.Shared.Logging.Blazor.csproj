@@ -5,7 +5,7 @@
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 
-		<Version>1.0.1</Version>
+		<Version>2.0.0</Version>
 
 		<Description>Blazor WebAssembly log viewer components built on MudBlazor. Toolbar, filter tree, table, and detail panel that consume any OutWit ILogQueryProvider — works with the NewRelic, Loki, and File log provider plugins under OutWit.Shared.Logging.Provider.*. Static assets served at _content/OutWit.Shared.Logging.Blazor/.</Description>
 		<PackageTags>OutWit;Shared;Logging;Blazor;MudBlazor;LogViewer;WASM</PackageTags>
@@ -18,12 +18,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.10" />
-		<PackageReference Include="MudBlazor" Version="9.8.0" />
+		<PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
+		<PackageReference Include="MudBlazor" Version="9.14.0" />
 		<PackageReference Include="MudBlazor.FontIcons.MaterialSymbols" Version="1.5.0" />
-		<PackageReference Include="OutWit.Common.MVVM.Blazor" Version="2.0.*" />
-		<PackageReference Include="OutWit.Common.Logging.Query" Version="1.0.*" />
-		<PackageReference Include="OutWit.Common.Logging.NewRelic" Version="2.1.*" />
+		<PackageReference Include="OutWit.Common.MVVM.Blazor" Version="3.0.*" />
+		<PackageReference Include="OutWit.Common.Logging.Query" Version="2.0.*" />
+		<PackageReference Include="OutWit.Common.Logging.NewRelic" Version="3.0.*" />
 	</ItemGroup>
 
 	<!-- NuGet metadata files. Auto-pack is disabled in Directory.Build.props to avoid

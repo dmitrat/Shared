@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net10.0;net9.0;net8.0</TargetFrameworks>
+		<TargetFrameworks>net11.0;net10.0;net9.0;net8.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 
-		<Version>1.1.1</Version>
+		<Version>2.0.0</Version>
 
 		<Description>Claude provider for OutWit hosts, through the official Anthropic SDK: structured answers by JSON schema, the least thinking each model family allows within the answer's output limit, retries of throttled and overloaded requests, and failures that carry no vendor text and no key. A plugin (IIntelligenceProviderPlugin) that registers its IIntelligenceProviderFactory under the key "anthropic".</Description>
 		<PackageTags>OutWit;Shared;Intelligence;LLM;AI;Anthropic;Claude;Provider;Plugin</PackageTags>
@@ -13,8 +13,8 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Anthropic" Version="13.9.0" />
-		<PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.10" />
+		<PackageReference Include="Anthropic" Version="13.18.0" />
+		<PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
 	</ItemGroup>
 
 	<ItemGroup>
