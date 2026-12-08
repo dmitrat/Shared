@@ -40,3 +40,22 @@ var answer = await provider.SendAsync(new IntelligenceRequest
 - `OutWit.Shared.Intelligence.Provider.Anthropic`: Claude, through the official Anthropic SDK.
 - `OutWit.Shared.Intelligence.Provider.OpenAI`: any OpenAI-compatible Chat Completions service: OpenAI, and the
   servers people run themselves (Ollama, LM Studio, vLLM, llama.cpp).
+
+## Conversations, tools and streams (1.2.0)
+
+`SendAsync` stays as it was. A provider that can hold a conversation also implements, on the same object:
+
+| Type | What |
+|---|---|
+| `IIntelligenceConversationProvider` | `ConverseAsync(IntelligenceConversationRequest)`: messages in turn, tools the model may call; its `Capabilities` say what the endpoint is known to do |
+| `IIntelligenceStreamingProvider` | `StreamAsync`: the same answer told as it comes, ended by exactly one `Completed` (with the response) or one `Failed` |
+| `IntelligenceMessage` | who speaks (`User`, `Assistant`, `Tool`) and what, in parts: `IntelligenceTextPart`, `IntelligenceImagePart` (bytes the host holds; no link is ever fetched), `IntelligenceToolCallPart`, `IntelligenceToolResultPart`; an assistant's message may carry what its provider needs back (Claude's thinking with tool uses), opaque and bound to that provider |
+| `IntelligenceToolDeclaration` / `IntelligenceToolChoice` | the tools a model is told of, and whether and which it may or must call |
+| `IntelligenceConversationResponse` | the model's message, why it stopped (`ToolCalls` is not a final answer), the model, the tokens (`IntelligenceUsage`: a count not given is null) |
+| `IntelligenceCapabilities` | each capability `Supported`, `Unsupported` or `Unknown`, and where that is known from; a vendor's or a model's name proves nothing |
+| `IntelligenceConversationCheck` | the rules every provider holds a request to before sending it: each tool answer answers a call of the message before, every call is answered, nobody says what is not theirs |
+| `IntelligenceStreamAssembler` | builds a stream's events and its response; a tool call is whole only when its arguments parse as an object, and one cut off is never handed on |
+
+A provider carries the conversation and nothing else: it runs no tool, keeps no history and decides nothing. A request that
+asks what the endpoint cannot do (an image in a tool's answer to OpenAI-compatible servers, a final schema with tools) is
+refused before anything is sent (`IntelligenceCapabilityException`).

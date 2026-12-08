@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using OutWit.Common.Abstract;
+using OutWit.Common.Values;
+
+namespace OutWit.Shared.Intelligence.Providers
+{
+    /// <summary>
+    /// Text in a message.
+    /// </summary>
+    public sealed class IntelligenceTextPart : IntelligencePart
+    {
+        #region Constructors
+
+        /// <summary>
+        /// Creates the part.
+        /// </summary>
+        /// <param name="text">The text.</param>
+        public IntelligenceTextPart(string text)
+        {
+            Text = text ?? string.Empty;
+        }
+
+        #endregion
+
+        #region ModelBase
+
+        /// <inheritdoc />
+        public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
+        {
+            return modelBase is IntelligenceTextPart other && string.Equals(Text, other.Text, StringComparison.Ordinal);
+        }
+
+        /// <inheritdoc />
+        public override IntelligenceTextPart Clone()
+        {
+            return new IntelligenceTextPart(Text);
+        }
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>
+        /// The text.
+        /// </summary>
+        public string Text { get; }
+
+        #endregion
+    }
+}

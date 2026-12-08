@@ -1,0 +1,177 @@
+using OutWit.Shared.Intelligence.Providers;
+
+namespace OutWit.Shared.Intelligence.Providers.Tests
+{
+    /// <summary>
+    /// The conversation contract every provider holds: a history is well formed before it is sent (each tool answer
+    /// answers a call of the message before, every call is answered, nobody says what is not theirs to say); a stream's
+    /// events come in order and end once, and a call is handed on only whole; the data compares by value and copies deep.
+    /// </summary>
+    [TestFixture]
+    public sealed class IntelligenceConversationTests
+    {
+        #region Check Tests
+
+        [Test]
+        public void AWellFormedConversationHasNoProblemTest()
+        {
+            Assert.That(IntelligenceConversationCheck.Problem(Turn(IntelligenceMessage.User("Hi"), Calling("c1", "c2"), Answers("c1", "c2"), IntelligenceMessage.User("Thanks")), 1000), Is.Null);
+        }
+
+        [TestCase("stranger", "message 3 answers the call 'c9', which the message before it did not make")]
+        [TestCase("unanswered", "message 3 leaves the call 'c2' unanswered")]
+        [TestCase("twice", "message 3 answers one call twice")]
+        [TestCase("skipped", "message 3 comes before the tools answered the calls of the message before it")]
+        [TestCase("person-calls", "message 1, a person's, holds what only a model or a tool may say")]
+        [TestCase("same-id", "message 4 has a tool call without an id of its own")]
+        [TestCase("broken-arguments", "message 2 has a tool call whose arguments are not a JSON object")]
+        public void AConversationNotWellFormedSaysWhyTest(string shape, string why)
+        {
+            var messages = shape switch
+            {
+                "stranger" => new[] { IntelligenceMessage.User("Hi"), Calling("c1"), Answers("c9") },
+                "unanswered" => [IntelligenceMessage.User("Hi"), Calling("c1", "c2"), Answers("c1")],
+                "twice" => [IntelligenceMessage.User("Hi"), Calling("c1"), Answers("c1", "c1")],
+                "skipped" => [IntelligenceMessage.User("Hi"), Calling("c1"), IntelligenceMessage.User("Well?")],
+                "person-calls" => [new IntelligenceMessage { Role = IntelligenceRole.User, Parts = [new IntelligenceToolCallPart("c1", "weather", "{}")] }],
+                "same-id" => [IntelligenceMessage.User("Hi"), Calling("c1"), Answers("c1"), Calling("c1"), Answers("c1")],
+                _ => [IntelligenceMessage.User("Hi"), new IntelligenceMessage { Role = IntelligenceRole.Assistant, Parts = [new IntelligenceToolCallPart("c1", "weather", "{\"city\":")] }]
+            };
+
+            Assert.That(IntelligenceConversationCheck.Problem(Turn(messages), 1000), Is.EqualTo(why));
+        }
+
+        [Test]
+        public void ToolsAndTheChoiceOfThemAreHeldToWhatIsDeclaredTest()
+        {
+            var twice = Turn(IntelligenceMessage.User("Hi"));
+            twice.Tools = [Weather(), Weather()];
+            var stranger = Turn(IntelligenceMessage.User("Hi"));
+            stranger.ToolChoice = IntelligenceToolChoice.Specific("calendar");
+            var none = Turn(IntelligenceMessage.User("Hi"));
+            none.Tools = [];
+            none.ToolChoice = IntelligenceToolChoice.REQUIRED;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(IntelligenceConversationCheck.Problem(twice, 1000), Is.EqualTo("the tool 'weather' is declared twice"));
+                Assert.That(IntelligenceConversationCheck.Problem(stranger, 1000), Is.EqualTo("the tool chosen, 'calendar', is not declared"));
+                Assert.That(IntelligenceConversationCheck.Problem(none, 1000), Is.EqualTo("a tool is required, and none is declared"));
+                Assert.That(IntelligenceConversationCheck.Problem(Turn(IntelligenceMessage.User("Hi")), 10), Is.EqualTo("the output limit must be between 1 and 10"));
+                Assert.That(IntelligenceConversationCheck.Problem(Turn(), 1000), Is.EqualTo("a conversation has at least one message"));
+            });
+        }
+
+        #endregion
+
+        #region Stream Tests
+
+        [Test]
+        public void AStreamsEventsComeInOrderAndItsCallsWholeTest()
+        {
+            var assembler = new IntelligenceStreamAssembler("r1");
+            var events = new List<IntelligenceStreamEvent?>
+            {
+                assembler.Started(), assembler.Text("Let me "), assembler.Text("look."), assembler.CallStarted("a", "weather"),
+                assembler.Arguments("a", "{\"city\""), assembler.Arguments("a", ":\"Haifa\"}"), assembler.CallStarted("b", "weather"), assembler.Arguments("b", "{\"ci")
+            };
+            events.AddRange(assembler.EndCalls());
+            events.Add(assembler.Completed(IntelligenceConversationStopKind.ToolCalls, "m1"));
+            var told = events.OfType<IntelligenceStreamEvent>().ToList();
+            var response = told[^1].Response!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(told.Select(item => item.Sequence), Is.EqualTo(Enumerable.Range(0, told.Count).Select(index => (long)index)));
+                Assert.That(told.Count(item => item.Kind == IntelligenceStreamEventKind.ToolCallCompleted), Is.EqualTo(1), "only the whole call completes");
+                Assert.That(response.Message.ToolCalls.Single().CallId, Is.EqualTo("a"));
+                Assert.That(response.Stop, Is.EqualTo(IntelligenceConversationStopKind.Incomplete), "a call cut off leaves the answer incomplete");
+                Assert.That(response.Message.Text, Is.EqualTo("Let me look."));
+                Assert.That(told.All(item => item.RequestId == "r1"), Is.True);
+            });
+        }
+
+        [Test]
+        public void AStreamEndsOnceTest()
+        {
+            var assembler = new IntelligenceStreamAssembler("r1");
+            assembler.Failed(IntelligenceTransportErrorCode.Network);
+
+            Assert.That(() => assembler.Completed(IntelligenceConversationStopKind.Complete, "m1"), Throws.InvalidOperationException);
+            Assert.That(assembler.IsEnded, Is.True);
+        }
+
+        [Test]
+        public void ACountNotGivenStaysAsItWasTest()
+        {
+            var assembler = new IntelligenceStreamAssembler("r1");
+            assembler.Usage(new IntelligenceUsage { InputTokens = 30 });
+            var second = assembler.Usage(new IntelligenceUsage { OutputTokens = 12 });
+
+            Assert.That((second.Usage!.InputTokens, second.Usage.OutputTokens, second.Usage.ReasoningTokens), Is.EqualTo(((int?)30, (int?)12, (int?)null)));
+        }
+
+        #endregion
+
+        #region Model Tests
+
+        [Test]
+        public void TheConversationsDataComparesByValueAndCopiesDeepTest()
+        {
+            var request = Turn(IntelligenceMessage.User("Hi"), Calling("c1"), Answers("c1"),
+                new IntelligenceMessage { Role = IntelligenceRole.User, Parts = [new IntelligenceImagePart("image/png", [1, 2])] });
+            var copy = request.Clone();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(copy.Is(request), Is.True);
+                Assert.That(copy.Messages[0], Is.Not.SameAs(request.Messages[0]));
+                ((IntelligenceImagePart)copy.Messages[3].Parts[0]).Data[0] = 9;
+                Assert.That(((IntelligenceImagePart)request.Messages[3].Parts[0]).Data[0], Is.EqualTo(1), "an image's bytes are its own");
+                Assert.That(copy.Is(request), Is.False);
+            });
+        }
+
+        [Test]
+        public void CapabilitiesSayWhatIsKnownAndFromWhereTest()
+        {
+            var known = IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));
+            var probed = known.With(IntelligenceCapability.VisionInput, IntelligenceCapabilityState.Unsupported, IntelligenceCapabilitySource.Probed);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(known.Supports(IntelligenceCapability.ToolCalling), Is.True);
+                Assert.That(known.StateOf(IntelligenceCapability.VisionInput), Is.EqualTo(IntelligenceCapabilityState.Unknown), "what is not stated is not known");
+                Assert.That(probed.SourceOf(IntelligenceCapability.VisionInput), Is.EqualTo(IntelligenceCapabilitySource.Probed));
+                Assert.That(known.StateOf(IntelligenceCapability.VisionInput), Is.EqualTo(IntelligenceCapabilityState.Unknown), "With gives new capabilities");
+                Assert.That(probed.Clone().Is(probed), Is.True);
+            });
+        }
+
+        #endregion
+
+        #region Tools
+
+        private static IntelligenceConversationRequest Turn(params IntelligenceMessage[] messages)
+        {
+            return new IntelligenceConversationRequest { Messages = messages, MaximumOutputTokens = 100, Tools = [Weather()] };
+        }
+
+        private static IntelligenceToolDeclaration Weather()
+        {
+            return new IntelligenceToolDeclaration { Name = "weather", InputSchema = """{"type":"object"}""" };
+        }
+
+        private static IntelligenceMessage Calling(params string[] ids)
+        {
+            return new IntelligenceMessage { Role = IntelligenceRole.Assistant, Parts = ids.Select(id => (IntelligencePart)new IntelligenceToolCallPart(id, "weather", """{"city":"Haifa"}""")).ToList() };
+        }
+
+        private static IntelligenceMessage Answers(params string[] ids)
+        {
+            return IntelligenceMessage.Tools(ids.Select(id => new IntelligenceToolResultPart(id, "21 °C")).ToArray());
+        }
+
+        #endregion
+    }
+}

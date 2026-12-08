@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -20,7 +21,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
     /// categorized failure. Vendor error bodies and the key never leave it: failures carry a category and a status,
     /// logs carry metrics only.
     /// </summary>
-    public sealed class IntelligenceProviderAnthropic : IIntelligenceProvider
+    public sealed class IntelligenceProviderAnthropic : IIntelligenceStreamingProvider
     {
         #region Constants
 
@@ -43,6 +44,18 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         /// The most output tokens one request may ask for: requests are not streamed.
         /// </summary>
         public const int MAXIMUM_OUTPUT_TOKENS = 16000;
+
+        /// <summary>
+        /// The most output tokens a streamed turn may ask for.
+        /// </summary>
+        public const int MAXIMUM_STREAMED_OUTPUT_TOKENS = 64000;
+
+        private static readonly IntelligenceCapabilities CAPABILITIES = IntelligenceCapabilities.Known(
+            (IntelligenceCapability.Conversation, IntelligenceCapabilityState.Supported), (IntelligenceCapability.Streaming, IntelligenceCapabilityState.Supported),
+            (IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported), (IntelligenceCapability.ParallelToolCalls, IntelligenceCapabilityState.Supported),
+            (IntelligenceCapability.ToolChoice, IntelligenceCapabilityState.Supported), (IntelligenceCapability.StructuredOutput, IntelligenceCapabilityState.Supported),
+            (IntelligenceCapability.StructuredOutputWithTools, IntelligenceCapabilityState.Unsupported), (IntelligenceCapability.VisionInput, IntelligenceCapabilityState.Supported),
+            (IntelligenceCapability.ImageToolResults, IntelligenceCapabilityState.Supported));
 
         private static readonly string[] KNOWN_STOPS = ["end_turn", "max_tokens", "refusal", "tool_use", "pause_turn", "stop_sequence"];
 
@@ -82,33 +95,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         private async Task<IntelligenceResponse> SendCheckedAsync(IntelligenceRequest request, CancellationToken cancellationToken)
         {
             var label = request.Label;
-            var problem = m_connection.Problem();
-            if (problem is not null)
-            {
-                m_logger.LogWarning("Claude connection is not usable; no request was sent");
-                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
-            }
-
-            var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId!.Trim();
-            if (!IntelligenceModelId.IsValid(model))
-                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
-
-            var key = await m_keys.GetKeyAsync(cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(key) || key!.Any(char.IsControl))
-            {
-                m_logger.LogWarning("Claude API key is not available; no request was sent");
-                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
-            }
-
-            var started = DateTimeOffset.UtcNow;
+            var model = ModelOf(label, request.ModelId);
+            var client = await ClientAsync(label, cancellationToken).ConfigureAwait(false);
             m_logger.LogInformation("Claude request started: model {Model}, output token limit {MaximumTokens}", model, request.MaximumOutputTokens);
-            // The official SDK owns the wire format, authentication headers and retries of 408/409/429/5xx and
-            // connection failures; the base URL is always set, so no environment variable can redirect the key.
-            var client = new AnthropicClient
-            {
-                ApiKey = key.Trim(), BaseUrl = m_connection.BaseUrl ?? DEFAULT_BASE_URL, HttpClient = m_client,
-                MaxRetries = m_connection.MaximumRetries, Timeout = m_connection.RequestTimeout
-            };
             var parameters = new MessageCreateParams
             {
                 Model = model, MaxTokens = request.MaximumOutputTokens, System = request.Instructions,
@@ -119,34 +108,94 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             // The request's temperature and seed are not sent: Claude's API takes no sampling parameters.
             parameters = ThinkingPolicyAnthropic.Apply(parameters, model, request.Reasoning);
 
-            Message message;
+            var message = await GuardAsync(label, () => client.Messages.Create(parameters, cancellationToken), cancellationToken).ConfigureAwait(false);
+            return Response(message, label);
+        }
+
+        // The model a request goes to: its own, or the connection's; a connection or a model that cannot be used sends nothing.
+        private string ModelOf(string? label, string? requested)
+        {
+            if (m_connection.Problem() is not null)
+            {
+                m_logger.LogWarning("Claude connection is not usable; no request was sent");
+                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
+            }
+
+            var model = string.IsNullOrWhiteSpace(requested) ? m_connection.ModelId.Trim() : requested!.Trim();
+            if (!IntelligenceModelId.IsValid(model))
+                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
+
+            return model;
+        }
+
+        // The SDK's client over this connection, with the key read once for the request.
+        private async Task<AnthropicClient> ClientAsync(string? label, CancellationToken cancellationToken)
+        {
+            var key = await m_keys.GetKeyAsync(cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(key) || key!.Any(char.IsControl))
+            {
+                m_logger.LogWarning("Claude API key is not available; no request was sent");
+                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
+            }
+
+            // The official SDK owns the wire format, authentication headers and retries of 408/409/429/5xx and
+            // connection failures; the base URL is always set, so no environment variable can redirect the key.
+            return new AnthropicClient
+            {
+                ApiKey = key.Trim(), BaseUrl = m_connection.BaseUrl ?? DEFAULT_BASE_URL, HttpClient = m_client,
+                MaxRetries = m_connection.MaximumRetries, Timeout = m_connection.RequestTimeout
+            };
+        }
+
+        // A call of the SDK, its failures in this boundary's categories: vendor error bodies can echo request content, so only the status leaves.
+        private async Task<T> GuardAsync<T>(string? label, Func<Task<T>> call, CancellationToken cancellationToken)
+        {
+            var started = DateTimeOffset.UtcNow;
             try
             {
-                message = await client.Messages.Create(parameters, cancellationToken).ConfigureAwait(false);
+                var answer = await call().ConfigureAwait(false);
+                m_logger.LogInformation("Claude response received after {DurationMs} ms", (DateTimeOffset.UtcNow - started).TotalMilliseconds);
+                return answer;
             }
-            catch (AnthropicApiException exception)
+            catch (Exception exception) when (Failure(label, exception, cancellationToken, started) is { } failure)
             {
-                // Vendor error bodies can echo request content; only the status leaves this boundary.
-                var status = (int)exception.StatusCode;
-                m_logger.LogInformation("Claude HTTP response: status {StatusCode} after {DurationMs} ms", status, (DateTimeOffset.UtcNow - started).TotalMilliseconds);
-                throw new IntelligenceTransportException(label, Classify(status), status);
+                throw failure;
             }
-            catch (AnthropicIOException)
+        }
+
+        // The failure of this boundary an SDK's exception is; null for one that is not the SDK's (a cancellation the caller asked for).
+        private Exception? Failure(string? label, Exception exception, CancellationToken cancellationToken, DateTimeOffset started)
+        {
+            switch (exception)
             {
-                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Network);
+                case AnthropicApiException api:
+                    var status = (int)api.StatusCode;
+                    m_logger.LogInformation("Claude HTTP response: status {StatusCode} after {DurationMs} ms", status, (DateTimeOffset.UtcNow - started).TotalMilliseconds);
+                    return new IntelligenceTransportException(label, Classify(status), status);
+
+                case AnthropicIOException:
+                    return new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Network);
+
+                case OperationCanceledException when !cancellationToken.IsCancellationRequested:
+                    // The SDK reports its own request timeout as a cancellation the caller did not ask for.
+                    m_logger.LogInformation("Claude request timed out after {DurationMs} ms", (DateTimeOffset.UtcNow - started).TotalMilliseconds);
+                    return new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Timeout);
+
+                case AnthropicInvalidDataException or JsonException:
+                    return new IntelligenceEnvelopeException(label);
+
+                default:
+                    return null;
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                // The SDK reports its own request timeout as a cancellation the caller did not ask for.
-                m_logger.LogInformation("Claude request timed out after {DurationMs} ms", (DateTimeOffset.UtcNow - started).TotalMilliseconds);
-                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Timeout);
-            }
-            catch (Exception exception) when (exception is AnthropicInvalidDataException or JsonException)
-            {
-                throw new IntelligenceEnvelopeException(label);
-            }
-            m_logger.LogInformation("Claude response received after {DurationMs} ms", (DateTimeOffset.UtcNow - started).TotalMilliseconds);
-            return Response(message, label);
+        }
+
+        // A conversation's turn, checked before anything is sent.
+        private void Check(IntelligenceConversationRequest request, int maximumOutputTokens)
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (IntelligenceConversationCheck.Problem(request, maximumOutputTokens) is { } problem)
+                throw new ArgumentException($"The conversation is not well formed: {problem}.", nameof(request));
         }
 
         private IntelligenceResponse Response(Message message, string? label)
@@ -196,7 +245,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             };
         }
 
-        private static Dictionary<string, JsonElement> Schema(string schema)
+        internal static Dictionary<string, JsonElement> Schema(string schema)
         {
             try
             {
@@ -235,6 +284,90 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         /// <inheritdoc />
         public string ProviderKey => PROVIDER_KEY;
+
+        #endregion
+
+        #region IIntelligenceConversationProvider
+
+        /// <inheritdoc />
+        public async Task<IntelligenceConversationResponse> ConverseAsync(IntelligenceConversationRequest request, CancellationToken cancellationToken = default)
+        {
+            Check(request, MAXIMUM_OUTPUT_TOKENS);
+            using (m_logger.BeginScope(new Dictionary<string, object> { ["IntelligenceLabel"] = request.Label ?? string.Empty }))
+            {
+                var model = ModelOf(request.Label, request.ModelId);
+                var parameters = AnthropicConversationWire.Parameters(request, model);
+                var client = await ClientAsync(request.Label, cancellationToken).ConfigureAwait(false);
+                m_logger.LogInformation("Claude conversation turn started: model {Model}, {Messages} messages, {Tools} tools", model, request.Messages.Count, request.Tools.Count);
+                var message = await GuardAsync(request.Label, () => client.Messages.Create(parameters, cancellationToken), cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    return AnthropicConversationWire.Response(message);
+                }
+                catch (Exception exception) when (exception is AnthropicInvalidDataException or JsonException or InvalidOperationException or KeyNotFoundException)
+                {
+                    throw new IntelligenceEnvelopeException(request.Label);
+                }
+            }
+        }
+
+        /// <inheritdoc />
+        public IntelligenceCapabilities Capabilities => CAPABILITIES.Clone();
+
+        #endregion
+
+        #region IIntelligenceStreamingProvider
+
+        /// <inheritdoc />
+        public async IAsyncEnumerable<IntelligenceStreamEvent> StreamAsync(IntelligenceConversationRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            Check(request, MAXIMUM_STREAMED_OUTPUT_TOKENS);
+            var model = ModelOf(request.Label, request.ModelId);
+            var parameters = AnthropicConversationWire.Parameters(request, model);
+            var client = await ClientAsync(request.Label, cancellationToken).ConfigureAwait(false);
+            m_logger.LogInformation("Claude streamed turn started: model {Model}, {Messages} messages, {Tools} tools", model, request.Messages.Count, request.Tools.Count);
+
+            var assembler = new IntelligenceStreamAssembler(request.CorrelationId);
+            var reader = new AnthropicStreamReader(assembler);
+            var started = DateTimeOffset.UtcNow;
+            await using var events = client.Messages.CreateStreaming(parameters, cancellationToken).GetAsyncEnumerator(cancellationToken);
+            var isBegun = false;
+            while (true)
+            {
+                bool has;
+                Exception? failure = null;
+                try
+                {
+                    has = await events.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch (Exception exception) when ((failure = Failure(request.Label, exception, cancellationToken, started)) is not null)
+                {
+                    has = false;
+                }
+
+                // A request that reached no answer throws; one whose answer began and broke off ends with a failure.
+                if (failure is not null && !isBegun)
+                    throw failure;
+
+                if (!isBegun)
+                {
+                    isBegun = true;
+                    yield return assembler.Started();
+                }
+
+                if (failure is not null || !has)
+                {
+                    yield return assembler.Failed(failure is IntelligenceTransportException transport ? transport.Code : failure is null ? IntelligenceTransportErrorCode.Network : null);
+                    yield break;
+                }
+
+                foreach (var item in reader.Read(events.Current.Json))
+                    yield return item;
+
+                if (reader.IsEnded)
+                    yield break;
+            }
+        }
 
         /// <inheritdoc />
         public IntelligenceDescriptor Descriptor => new IntelligenceDescriptor

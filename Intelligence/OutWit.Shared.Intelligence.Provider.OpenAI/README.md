@@ -42,3 +42,10 @@ var answer = await provider.SendAsync(new IntelligenceRequest { Content = "...",
 The plugin registers its factory under the key `openai`; it reads no settings and no key at registration. A local
 server's context length is its own setting (Ollama: `OLLAMA_CONTEXT_LENGTH`; LM Studio: when the model is loaded): a
 prompt longer than it is cut by the server, not refused.
+
+## Conversations and streams (1.2.0)
+
+The provider is also an `IIntelligenceStreamingProvider` over Chat Completions: a person's text and images, the model's
+tool calls, each tool's answer as a `tool` message (a failed one marked `[error] `: the protocol has no flag), the tools
+as functions. A stream is asked again only before its answer began. OpenAI's own service is known to call tools; a
+compatible server's capabilities are unknown until the host states them. Images in a tool's answer are refused.

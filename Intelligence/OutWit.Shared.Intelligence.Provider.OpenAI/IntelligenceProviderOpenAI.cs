@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -21,7 +21,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
     /// categorized failure: OpenAI's own service, or a server people run themselves (Ollama, LM Studio, vLLM,
     /// llama.cpp). The key is optional; vendor error bodies and the key never leave it, logs carry metrics only.
     /// </summary>
-    public sealed class IntelligenceProviderOpenAI : IIntelligenceProvider
+    public sealed class IntelligenceProviderOpenAI : IIntelligenceStreamingProvider
     {
         #region Constants
 
@@ -60,6 +60,19 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         // the servers that copy its protocol take max_tokens.
         private const string OPENAI_HOST = "api.openai.com";
 
+        private const string CHAT = "/chat/completions";
+
+        // What OpenAI's own service is known to do; a compatible server is known only to hold a conversation.
+        private static readonly IntelligenceCapabilities OPENAI_CAPABILITIES = IntelligenceCapabilities.Known(
+            (IntelligenceCapability.Conversation, IntelligenceCapabilityState.Supported), (IntelligenceCapability.Streaming, IntelligenceCapabilityState.Supported),
+            (IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported), (IntelligenceCapability.ParallelToolCalls, IntelligenceCapabilityState.Supported),
+            (IntelligenceCapability.ToolChoice, IntelligenceCapabilityState.Supported), (IntelligenceCapability.StructuredOutput, IntelligenceCapabilityState.Supported),
+            (IntelligenceCapability.StructuredOutputWithTools, IntelligenceCapabilityState.Unsupported), (IntelligenceCapability.ImageToolResults, IntelligenceCapabilityState.Unsupported));
+
+        private static readonly IntelligenceCapabilities COMPATIBLE_CAPABILITIES = IntelligenceCapabilities.Known(
+            (IntelligenceCapability.Conversation, IntelligenceCapabilityState.Supported), (IntelligenceCapability.Streaming, IntelligenceCapabilityState.Supported),
+            (IntelligenceCapability.StructuredOutputWithTools, IntelligenceCapabilityState.Unsupported), (IntelligenceCapability.ImageToolResults, IntelligenceCapabilityState.Unsupported));
+
         private static readonly string[] KNOWN_FINISHES = ["stop", "length", "content_filter", "tool_calls", "function_call"];
 
         // OpenAI's own models differ in the least thinking they take: gpt-5.1 and later none, gpt-5 minimal, the
@@ -71,11 +84,8 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         #region Fields
 
         private readonly IntelligenceConnection m_connection;
-        private readonly IIntelligenceKeySource m_keys;
-        private readonly HttpClient m_client;
         private readonly ILogger m_logger;
-        private readonly Func<TimeSpan, CancellationToken, Task> m_delay;
-        private readonly int m_maximumResponseBytes;
+        private readonly OpenAITransport m_transport;
 
         #endregion
 
@@ -98,11 +108,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             Func<TimeSpan, CancellationToken, Task> delay, int maximumResponseBytes)
         {
             m_connection = (connection ?? throw new ArgumentNullException(nameof(connection))).Clone();
-            m_keys = keys ?? throw new ArgumentNullException(nameof(keys));
-            m_client = client ?? throw new ArgumentNullException(nameof(client));
             m_logger = logger ?? NullLogger.Instance;
-            m_delay = delay ?? throw new ArgumentNullException(nameof(delay));
-            m_maximumResponseBytes = maximumResponseBytes;
+            m_transport = new OpenAITransport(m_connection, keys ?? throw new ArgumentNullException(nameof(keys)),
+                client ?? throw new ArgumentNullException(nameof(client)), m_logger, delay ?? throw new ArgumentNullException(nameof(delay)), maximumResponseBytes);
         }
 
         #endregion
@@ -111,74 +119,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
 
         private async Task<IntelligenceResponse> SendCheckedAsync(IntelligenceRequest request, string body, CancellationToken cancellationToken)
         {
-            var label = request.Label;
-            var key = await m_keys.GetKeyAsync(cancellationToken).ConfigureAwait(false);
-            if (key is not null && key.Any(char.IsControl))
-            {
-                m_logger.LogWarning("The service's key is malformed; no request was sent");
-                throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.NotConfigured);
-            }
-            var url = BaseUrl() + "/chat/completions";
-
-            for (var attempt = 0; ; attempt++)
-            {
-                var started = DateTimeOffset.UtcNow;
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(m_connection.RequestTimeout);
-                using var message = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-                if (!string.IsNullOrWhiteSpace(key))
-                    message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.Trim());
-
-                HttpResponseMessage response;
-                try
-                {
-                    response = await m_client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    m_logger.LogInformation("The service timed out after {DurationMs} ms", (DateTimeOffset.UtcNow - started).TotalMilliseconds);
-                    throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Timeout);
-                }
-                catch (HttpRequestException)
-                {
-                    if (attempt < m_connection.MaximumRetries)
-                    {
-                        await m_delay(Backoff(attempt), cancellationToken).ConfigureAwait(false);
-                        continue;
-                    }
-                    throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Network);
-                }
-
-                using (response)
-                {
-                    var status = (int)response.StatusCode;
-                    m_logger.LogInformation("The service answered: status {StatusCode} after {DurationMs} ms", status, (DateTimeOffset.UtcNow - started).TotalMilliseconds);
-                    if (response.IsSuccessStatusCode)
-                    {
-                        string text;
-                        try
-                        {
-                            text = await ReadBoundedAsync(response.Content, timeout.Token).ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                        {
-                            throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Timeout);
-                        }
-                        catch (HttpRequestException)
-                        {
-                            throw new IntelligenceTransportException(label, IntelligenceTransportErrorCode.Network);
-                        }
-                        return Response(text, label);
-                    }
-                    // Vendor error bodies can echo request content; only the status leaves this boundary.
-                    if (IsTransient(status) && attempt < m_connection.MaximumRetries)
-                    {
-                        await m_delay(RetryAfter(response) ?? Backoff(attempt), cancellationToken).ConfigureAwait(false);
-                        continue;
-                    }
-                    throw new IntelligenceTransportException(label, Classify(status), status);
-                }
-            }
+            return Response(await m_transport.PostAsync(request.Label, BaseUrl() + CHAT, body, cancellationToken).ConfigureAwait(false), request.Label);
         }
 
         // A request for no thinking to OpenAI's own service goes with the least effort the model takes; any other as it is.
@@ -283,21 +224,6 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             }
         }
 
-        private async Task<string> ReadBoundedAsync(HttpContent content, CancellationToken cancellationToken)
-        {
-            using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            using var buffer = new MemoryStream();
-            var chunk = new byte[81920];
-            int read;
-            while ((read = await stream.ReadAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                if (buffer.Length + read > m_maximumResponseBytes)
-                    throw new IntelligenceEnvelopeException(null);
-                buffer.Write(chunk, 0, read);
-            }
-            return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
-        }
-
         private string BaseUrl()
         {
             return (m_connection.BaseUrl ?? DEFAULT_BASE_URL).TrimEnd('/');
@@ -308,34 +234,47 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             return Uri.TryCreate(BaseUrl(), UriKind.Absolute, out var uri) && string.Equals(uri.Host, OPENAI_HOST, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static TimeSpan? RetryAfter(HttpResponseMessage response)
+        // A conversation's turn, checked before anything is sent; the model it goes to.
+        private string Prepare(IntelligenceConversationRequest request)
         {
-            var delta = response.Headers.RetryAfter?.Delta;
-            if (delta is null || delta.Value < TimeSpan.Zero)
-                return null;
-            return delta.Value > MAXIMUM_RETRY_AFTER ? MAXIMUM_RETRY_AFTER : delta.Value;
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (IntelligenceConversationCheck.Problem(request, MAXIMUM_OUTPUT_TOKENS) is { } problem)
+                throw new ArgumentException($"The conversation is not well formed: {problem}.", nameof(request));
+            if (request.Temperature is { } temperature && (!double.IsFinite(temperature) || temperature < 0))
+                throw new ArgumentOutOfRangeException(nameof(request), "The temperature must be a finite number of at least 0.");
+            if (m_connection.Problem() is not null)
+                throw new IntelligenceTransportException(request.Label, IntelligenceTransportErrorCode.NotConfigured);
+
+            var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId!.Trim();
+            if (!IntelligenceModelId.IsValid(model))
+                throw new IntelligenceTransportException(request.Label, IntelligenceTransportErrorCode.NotConfigured);
+
+            return model;
         }
 
-        private static TimeSpan Backoff(int attempt)
+        // The efforts a turn is asked with, in turn: OpenAI's own service is asked for no thinking with the least its model takes.
+        private IReadOnlyList<string?> EffortsOf(IntelligenceReasoning reasoning)
         {
-            return TimeSpan.FromMilliseconds(Math.Min(500 * Math.Pow(2, attempt), 8000));
+            if (reasoning == IntelligenceReasoning.Default)
+                return [null];
+
+            return reasoning == IntelligenceReasoning.None && IsOpenAI() ? LEAST_EFFORTS : [EffortOf(reasoning)];
         }
 
-        private static bool IsTransient(int status)
+        private async Task<T> WithLeastAsync<T>(IReadOnlyList<string?> efforts, Func<string?, Task<T>> ask)
         {
-            return status is 408 or 409 or 429 || status >= 500;
-        }
-
-        private static IntelligenceTransportErrorCode Classify(int status)
-        {
-            return status switch
+            for (var step = 0; ; step++)
             {
-                401 or 403 => IntelligenceTransportErrorCode.AccessDenied,
-                408 => IntelligenceTransportErrorCode.Timeout,
-                429 => IntelligenceTransportErrorCode.Throttled,
-                >= 500 => IntelligenceTransportErrorCode.Unavailable,
-                _ => IntelligenceTransportErrorCode.Rejected
-            };
+                try
+                {
+                    return await ask(efforts[step]).ConfigureAwait(false);
+                }
+                catch (IntelligenceTransportException exception) when (exception.StatusCode == (int)HttpStatusCode.BadRequest && step + 1 < efforts.Count)
+                {
+                    m_logger.LogInformation("The service refused the effort {Effort}; asked again with {Next}", efforts[step], efforts[step + 1]);
+                }
+            }
         }
 
         private static int Tokens(JsonElement root, string name)
@@ -390,6 +329,45 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         {
             ProviderKey = PROVIDER_KEY, DisplayName = DISPLAY_NAME, DefaultModelId = m_connection.ModelId
         };
+
+        #endregion
+
+        #region IIntelligenceConversationProvider
+
+        /// <inheritdoc />
+        public async Task<IntelligenceConversationResponse> ConverseAsync(IntelligenceConversationRequest request, CancellationToken cancellationToken = default)
+        {
+            var model = Prepare(request);
+            using (m_logger.BeginScope(new Dictionary<string, object> { ["IntelligenceLabel"] = request.Label ?? string.Empty }))
+            {
+                m_logger.LogInformation("Conversation turn started: model {Model}, {Messages} messages, {Tools} tools", model, request.Messages.Count, request.Tools.Count);
+                var text = await WithLeastAsync(EffortsOf(request.Reasoning), effort =>
+                    m_transport.PostAsync(request.Label, BaseUrl() + CHAT, OpenAIConversationWire.Body(request, model, IsOpenAI(), effort, stream: false), cancellationToken)).ConfigureAwait(false);
+                return OpenAIConversationWire.Response(text, request.Label);
+            }
+        }
+
+        /// <inheritdoc />
+        public IntelligenceCapabilities Capabilities => (IsOpenAI() ? OPENAI_CAPABILITIES : COMPATIBLE_CAPABILITIES).Clone();
+
+        #endregion
+
+        #region IIntelligenceStreamingProvider
+
+        /// <inheritdoc />
+        public async IAsyncEnumerable<IntelligenceStreamEvent> StreamAsync(IntelligenceConversationRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            var model = Prepare(request);
+            m_logger.LogInformation("Streamed turn started: model {Model}, {Messages} messages, {Tools} tools", model, request.Messages.Count, request.Tools.Count);
+
+            // Asked again only while no answer began: an answer once begun is never asked twice.
+            using var answer = await WithLeastAsync(EffortsOf(request.Reasoning), effort =>
+                m_transport.OpenStreamAsync(request.Label, BaseUrl() + CHAT, OpenAIConversationWire.Body(request, model, IsOpenAI(), effort, stream: true), cancellationToken)).ConfigureAwait(false);
+            var stream = await answer.Response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var assembler = new IntelligenceStreamAssembler(request.CorrelationId);
+            await foreach (var item in OpenAIStreamReader.ReadAsync(stream, assembler, answer.Timeout, m_transport.RequestTimeout, m_transport.MaximumResponseBytes, cancellationToken).ConfigureAwait(false))
+                yield return item;
+        }
 
         #endregion
     }

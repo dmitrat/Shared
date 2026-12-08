@@ -10,7 +10,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
     /// <see cref="IIntelligenceProviderFactory"/>. It reads no settings and no key at registration: a host passes
     /// both with each connection.
     /// </summary>
-    [WitPluginManifest("Claude Intelligence Provider", Version = "1.0.0")]
+    [WitPluginManifest("Claude Intelligence Provider", Version = "1.2.0")]
     public sealed class IntelligenceProviderPluginAnthropic : WitPluginBase, IIntelligenceProviderPlugin
     {
         #region IWitPlugin

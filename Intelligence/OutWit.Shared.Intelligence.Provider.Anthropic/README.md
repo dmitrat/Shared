@@ -33,3 +33,9 @@ var answer = await provider.SendAsync(new IntelligenceRequest
 
 The plugin registers its factory under the key `anthropic`; it reads no settings and no key at registration. A
 request may ask for at most 16,000 output tokens, since requests are not streamed.
+
+## Conversations and streams (1.2.0)
+
+The provider is also an `IIntelligenceStreamingProvider`: messages, images, tool uses and tool results (images too) go as the
+Messages API has them; the model's thinking with its tool uses is kept on its message and given back first, as it came,
+and only to Claude. A streamed turn may ask for up to 64,000 output tokens. A final-answer schema is not sent with tools.
