@@ -119,6 +119,11 @@ jobs:
             OutWit.Shared.Intelligence.Tools:
               - 'Intelligence/OutWit.Shared.Intelligence.Tools/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Tools.Tests/**'
+            OutWit.Shared.Intelligence.Agent:
+              - 'Intelligence/OutWit.Shared.Intelligence.Agent/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Agent.Tests/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Providers/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Tools/**'
 
   run-tests:
     name: Test ${{ matrix.project }}

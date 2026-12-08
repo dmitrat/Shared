@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+using OutWit.Common.Abstract;
+using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Tools;
+
+namespace OutWit.Shared.Intelligence.Agent
+{
+    /// <summary>
+    /// A call the host's policy wants a person to approve: the exact tool and arguments, and why. A proposal, not an act:
+    /// nothing runs before the person decides, and a decision answers this proposal alone.
+    /// </summary>
+    public sealed class IntelligenceApprovalRequest : ModelBase
+    {
+        #region ModelBase
+
+        /// <inheritdoc />
+        public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
+        {
+            return modelBase is IntelligenceApprovalRequest other && string.Equals(ProposalId, other.ProposalId, StringComparison.Ordinal) &&
+                   string.Equals(SessionId, other.SessionId, StringComparison.Ordinal) && string.Equals(ToolName, other.ToolName, StringComparison.Ordinal) &&
+                   string.Equals(Arguments, other.Arguments, StringComparison.Ordinal) && string.Equals(Reason, other.Reason, StringComparison.Ordinal);
+        }
+
+        /// <inheritdoc />
+        public override IntelligenceApprovalRequest Clone()
+        {
+            return new IntelligenceApprovalRequest { ProposalId = ProposalId, SessionId = SessionId, ToolName = ToolName, Arguments = Arguments, Reason = Reason };
+        }
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>The proposal's id: the host's, for this call alone.</summary>
+        public string ProposalId { get; set; } = Guid.NewGuid().ToString("N");
+
+        /// <summary>The session that proposes it.</summary>
+        public string SessionId { get; set; } = string.Empty;
+
+        /// <summary>The tool.</summary>
+        public string ToolName { get; set; } = string.Empty;
+
+        /// <summary>The arguments, JSON, exactly as they would run.</summary>
+        public string Arguments { get; set; } = "{}";
+
+        /// <summary>Why the policy wants approval.</summary>
+        public string Reason { get; set; } = string.Empty;
+
+        #endregion
+    }
+}

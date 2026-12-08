@@ -64,6 +64,11 @@ namespace OutWit.Shared.Intelligence.Tools
         public string? Principal { get; init; }
 
         /// <summary>
+        /// A person's approval of this very call, set by the host after its approval workflow; null when none was asked.
+        /// </summary>
+        public IntelligenceToolApproval? Approval { get; init; }
+
+        /// <summary>
         /// Receives the call's steps, in order, all of them before the answer; null when no one listens.
         /// </summary>
         public IProgress<IntelligenceToolStep>? Progress { get; init; }
