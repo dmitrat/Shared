@@ -18,14 +18,15 @@ namespace OutWit.Shared.Intelligence.Agent
         public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
         {
             return modelBase is IntelligenceApprovalRequest other && string.Equals(ProposalId, other.ProposalId, StringComparison.Ordinal) &&
-                   string.Equals(SessionId, other.SessionId, StringComparison.Ordinal) && string.Equals(ToolName, other.ToolName, StringComparison.Ordinal) &&
+                   string.Equals(SessionId, other.SessionId, StringComparison.Ordinal) && string.Equals(CallId, other.CallId, StringComparison.Ordinal) &&
+                   string.Equals(ToolName, other.ToolName, StringComparison.Ordinal) &&
                    string.Equals(Arguments, other.Arguments, StringComparison.Ordinal) && string.Equals(Reason, other.Reason, StringComparison.Ordinal);
         }
 
         /// <inheritdoc />
         public override IntelligenceApprovalRequest Clone()
         {
-            return new IntelligenceApprovalRequest { ProposalId = ProposalId, SessionId = SessionId, ToolName = ToolName, Arguments = Arguments, Reason = Reason };
+            return new IntelligenceApprovalRequest { ProposalId = ProposalId, SessionId = SessionId, CallId = CallId, ToolName = ToolName, Arguments = Arguments, Reason = Reason };
         }
 
         #endregion
@@ -37,6 +38,9 @@ namespace OutWit.Shared.Intelligence.Agent
 
         /// <summary>The session that proposes it.</summary>
         public string SessionId { get; set; } = string.Empty;
+
+        /// <summary>The model's id of the call, as the turn's events carry it: what ties the proposal to the call shown.</summary>
+        public string? CallId { get; set; }
 
         /// <summary>The tool.</summary>
         public string ToolName { get; set; } = string.Empty;

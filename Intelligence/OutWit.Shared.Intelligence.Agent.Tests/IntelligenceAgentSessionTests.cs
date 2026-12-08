@@ -212,10 +212,13 @@ public class IntelligenceAgentSessionTests
         var approving = new ScriptedProvider().ThenCall("weather", """{"city":"Haifa"}""").ThenSay("21 °C.");
         var declining = new ScriptedProvider().ThenCall("weather", """{"city":"Haifa"}""").ThenSay("Not allowed.");
         var forging = new ScriptedProvider().ThenCall("weather", """{"city":"Haifa"}""").ThenSay("Not allowed.");
-        await using (var session = Open(approving, policy: new Approving(), broker: new Broker(Broker.Answer.Approve)))
+        var broker = new Broker(Broker.Answer.Approve);
+        await using (var session = Open(approving, policy: new Approving(), broker: broker))
         {
             var events = await RunAsync(session, "Weather?");
             Assert.That(events.Single(item => item.Kind == IntelligenceAgentEventKind.ApprovalResolved).IsApproved, Is.True);
+            Assert.That(broker.Asked.Single().CallId, Is.EqualTo(events.Single(item => item.Kind == IntelligenceAgentEventKind.ApprovalRequested).CallId),
+                "the proposal names the call the events show");
         }
 
         Assert.That(m_ran, Has.Count.EqualTo(1), "approved, it ran");
@@ -382,8 +385,11 @@ public class IntelligenceAgentSessionTests
             AnotherProposal
         }
 
+        public List<IntelligenceApprovalRequest> Asked { get; } = [];
+
         public ValueTask<IntelligenceToolApproval?> AskAsync(IntelligenceApprovalRequest request, CancellationToken cancellationToken)
         {
+            Asked.Add(request);
             return new ValueTask<IntelligenceToolApproval?>(answer switch
             {
                 Answer.Approve => new IntelligenceToolApproval { ProposalId = request.ProposalId, ApprovedBy = "tester", ApprovedAtUtc = DateTime.UtcNow },

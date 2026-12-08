@@ -92,7 +92,7 @@ namespace OutWit.Shared.Intelligence.Agent
             if (result.Status != IntelligenceToolStatus.ApprovalRequired || m_options.Approvals is null)
                 return result;
 
-            var proposal = new IntelligenceApprovalRequest { SessionId = m_sessionId, ToolName = call.Name, Arguments = call.Arguments, Reason = result.Message };
+            var proposal = new IntelligenceApprovalRequest { SessionId = m_sessionId, CallId = call.CallId, ToolName = call.Name, Arguments = call.Arguments, Reason = result.Message };
             m_emit(IntelligenceAgentEventKind.ApprovalRequested, proposal.Reason, call.Name, call.CallId, null, null, null, null);
             var approval = await m_options.Approvals.AskAsync(proposal, token).ConfigureAwait(false);
 
