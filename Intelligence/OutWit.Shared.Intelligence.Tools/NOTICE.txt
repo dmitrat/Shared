@@ -1,0 +1,5 @@
+OutWit.Shared.Intelligence.Tools
+Copyright 2020-2026 Dmitry Ratner
+Project home: https://ratner.io/
+
+OutWit.Shared.Intelligence.Tools is part of the OutWit ecosystem.

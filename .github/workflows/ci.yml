@@ -116,6 +116,9 @@ jobs:
               - 'Intelligence/OutWit.Shared.Intelligence.Provider.OpenAI/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Provider.OpenAI.Tests/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Providers/**'
+            OutWit.Shared.Intelligence.Tools:
+              - 'Intelligence/OutWit.Shared.Intelligence.Tools/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Tools.Tests/**'
 
   run-tests:
     name: Test ${{ matrix.project }}

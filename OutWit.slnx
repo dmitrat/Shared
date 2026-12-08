@@ -61,6 +61,8 @@
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Provider.OpenAI/OutWit.Shared.Intelligence.Provider.OpenAI.csproj" />
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Providers.Tests/OutWit.Shared.Intelligence.Providers.Tests.csproj" />
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Providers/OutWit.Shared.Intelligence.Providers.csproj" />
+    <Project Path="Intelligence/OutWit.Shared.Intelligence.Tools.Tests/OutWit.Shared.Intelligence.Tools.Tests.csproj" />
+    <Project Path="Intelligence/OutWit.Shared.Intelligence.Tools/OutWit.Shared.Intelligence.Tools.csproj" />
   </Folder>
   <Folder Name="/Logging/">
     <Project Path="Logging/OutWit.Shared.Logging.Blazor/OutWit.Shared.Logging.Blazor.csproj" />
