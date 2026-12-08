@@ -141,11 +141,10 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
-            6.0.x
-            7.0.x
             8.0.x
             9.0.x
             10.0.x
+            11.0.x
 
       - name: Cache NuGet
         uses: actions/cache@v4
@@ -191,7 +190,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
 
       - name: Install keyring
         run: sudo apt-get update && sudo apt-get install -y dbus libsecret-1-0 gnome-keyring
@@ -222,7 +221,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
 
       - name: Create an unlocked default keychain
         run: |

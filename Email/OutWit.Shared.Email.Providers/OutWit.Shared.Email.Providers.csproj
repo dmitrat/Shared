@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>netstandard2.0;net10.0;net9.0;net8.0;net7.0;net6.0</TargetFrameworks>
+		<TargetFrameworks>netstandard2.0;net11.0;net10.0;net9.0;net8.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 
-		<Version>1.0.1</Version>
+		<Version>2.0.0</Version>
 
 		<Description>Plugin contract for OutWit email providers. Defines IEmailProviderPlugin (a marker over IWitPlugin) so a host can load Resend / SMTP / SES / SendGrid / etc. transports via WitPluginLoader.</Description>
 		<PackageTags>OutWit;Shared;Email;Plugins;Plugin;Contract</PackageTags>
@@ -13,8 +13,8 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="OutWit.Common.Plugins.Abstractions" Version="1.2.*" />
-		<PackageReference Include="OutWit.Common.Email" Version="1.0.*" />
+		<PackageReference Include="OutWit.Common.Plugins.Abstractions" Version="2.0.*" />
+		<PackageReference Include="OutWit.Common.Email" Version="2.0.*" />
 	</ItemGroup>
 
 	<!-- Metadata files for the NuGet package (SDK Pack). LICENSE/NOTICE use .txt
