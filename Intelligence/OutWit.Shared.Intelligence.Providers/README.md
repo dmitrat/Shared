@@ -16,6 +16,15 @@ that carries no vendor text and no credential.
 | `IntelligenceTransportException` | no answer: `NotConfigured`, `AccessDenied`, `Rejected`, `Throttled`, `Unavailable`, `Network`, `Timeout`, with the HTTP status when there was one |
 | `IntelligenceEnvelopeException` | an answer whose envelope could not be read |
 
+## Namespaces (3.0.0)
+
+The types live by kind, as in OutWit.Common: `OutWit.Shared.Intelligence.Providers` holds the implementations
+(`IntelligenceStreamAssembler`, `IntelligenceKeySourceFixed`); `.Interfaces` the contracts (`IIntelligenceProvider`,
+`IIntelligenceConversationProvider`, `IIntelligenceStreamingProvider`, `IIntelligenceProviderFactory`,
+`IIntelligenceProviderPlugin`, `IIntelligenceKeySource`); `.Model` the data and its enumerations (requests, responses,
+messages and their parts, capabilities, usage, stream events); `.Exceptions` the three failures; `.Utils` the
+conversation check and the model id rule.
+
 ## Why a factory per connection
 
 Email and storage hosts pick one provider by configuration and the provider reads its own key. A model host differs:
@@ -24,6 +33,10 @@ its factory, the host keeps them all and picks one by `ProviderKey`, and the key
 key source, once a request.
 
 ```csharp
+using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
+using OutWit.Shared.Intelligence.Providers.Model;
+
 var loader = new WitPluginLoader<IIntelligenceProviderPlugin>(Path.Combine(AppContext.BaseDirectory, "@Intelligence"));
 // ... each plugin's Initialize(services) registers an IIntelligenceProviderFactory
 
@@ -40,3 +53,22 @@ var answer = await provider.SendAsync(new IntelligenceRequest
 - `OutWit.Shared.Intelligence.Provider.Anthropic`: Claude, through the official Anthropic SDK.
 - `OutWit.Shared.Intelligence.Provider.OpenAI`: any OpenAI-compatible Chat Completions service: OpenAI, and the
   servers people run themselves (Ollama, LM Studio, vLLM, llama.cpp).
+
+## Conversations, tools and streams (1.2.0)
+
+`SendAsync` stays as it was. A provider that can hold a conversation also implements, on the same object:
+
+| Type | What |
+|---|---|
+| `IIntelligenceConversationProvider` | `ConverseAsync(IntelligenceConversationRequest)`: messages in turn, tools the model may call; its `Capabilities` say what the endpoint is known to do |
+| `IIntelligenceStreamingProvider` | `StreamAsync`: the same answer told as it comes, ended by exactly one `Completed` (with the response) or one `Failed` |
+| `IntelligenceMessage` | who speaks (`User`, `Assistant`, `Tool`) and what, in parts: `IntelligenceTextPart`, `IntelligenceImagePart` (bytes the host holds; no link is ever fetched), `IntelligenceToolCallPart`, `IntelligenceToolResultPart`; an assistant's message may carry what its provider needs back (Claude's thinking with tool uses), opaque and bound to that provider |
+| `IntelligenceToolDeclaration` / `IntelligenceToolChoice` | the tools a model is told of, and whether and which it may or must call (a choice cannot be changed once made: `AUTO`, `NONE` and `REQUIRED` are shared) |
+| `IntelligenceConversationResponse` | the model's message, why it stopped (`ToolCalls` is not a final answer), the model, the tokens (`IntelligenceUsage`: a count not given is null; `InputTokens` counts every input token, those read from or written to the service's cache included, the same for every provider, and `CachedInputTokens` is the part of them read from the cache) |
+| `IntelligenceCapabilities` | each capability `Supported`, `Unsupported` or `Unknown`, and where that is known from; a vendor's or a model's name proves nothing |
+| `IntelligenceConversationCheck` | the rules every provider holds a request to before sending it: the conversation begins with a person's message and ends with a person's message or the tools' answers (never the model's: a prefill not every model takes); each tool answer answers a call of the message before, every call is answered, nobody says what is not theirs; a tool's name is 1 to 64 of letters, digits, `_` and `-`, as every vendor takes it; an answer's schema is a JSON object |
+| `IntelligenceStreamAssembler` | builds a stream's events and its response; a tool call is whole only when its arguments parse as an object, and one cut off is never handed on. `Break` ends the text being gathered, so a provider can keep apart what stood between two texts (Claude's thinking) |
+
+A provider carries the conversation and nothing else: it runs no tool, keeps no history and decides nothing. A request that
+asks what the endpoint cannot do (an image in a tool's answer to OpenAI-compatible servers, a final schema with tools) is
+refused before anything is sent (`IntelligenceCapabilityException`).

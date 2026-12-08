@@ -3,6 +3,9 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using OutWit.Shared.Intelligence.Provider.OpenAI.Tests.Fixtures;
 using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Exceptions;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
+using OutWit.Shared.Intelligence.Providers.Model;
 
 namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
 {
@@ -310,7 +313,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
             Assert.Multiple(() =>
             {
                 Assert.That((refused!.Code, refused.StatusCode), Is.EqualTo((IntelligenceTransportErrorCode.Rejected, (int?)400)));
-                Assert.That(Efforts(server), Is.EqualTo(new[] { "none", "minimal", "low" }), "the o-series' least is low; no more is tried");
+                Assert.That(Efforts(server), Is.EqualTo(new[] { "none", "minimal", "low", "(none)" }), "at last no effort is named, for a model that does not think");
             });
         }
 
@@ -374,7 +377,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
             return server.Requests.Select(json =>
             {
                 using var body = JsonDocument.Parse(json);
-                return body.RootElement.GetProperty("reasoning_effort").GetString()!;
+                return body.RootElement.TryGetProperty("reasoning_effort", out var effort) ? effort.GetString() ?? "" : "(none)";
             }).ToArray();
         }
 

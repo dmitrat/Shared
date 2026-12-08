@@ -2,7 +2,8 @@ using System;
 using System.Net.Http;
 using System.Threading;
 using Microsoft.Extensions.Logging;
-using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
+using OutWit.Shared.Intelligence.Providers.Model;
 
 namespace OutWit.Shared.Intelligence.Provider.OpenAI
 {

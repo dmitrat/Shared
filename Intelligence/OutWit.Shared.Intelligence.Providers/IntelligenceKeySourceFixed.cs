@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Providers
 {

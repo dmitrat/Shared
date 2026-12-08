@@ -34,6 +34,8 @@ on:
           - OutWit.Shared.Intelligence.Providers
           - OutWit.Shared.Intelligence.Provider.Anthropic
           - OutWit.Shared.Intelligence.Provider.OpenAI
+          - OutWit.Shared.Intelligence.Tools
+          - OutWit.Shared.Intelligence.Agent
           - OutWit.Shared.Blazor.Shell
       pushToNuGet:
         description: 'Push to nuget.org'

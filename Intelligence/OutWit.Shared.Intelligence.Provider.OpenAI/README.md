@@ -11,7 +11,8 @@ Plain HTTP, no vendor SDK.
 | LM Studio | `http://host:1234/v1` | none |
 | vLLM, llama.cpp server | `http://host:port/v1` | as the server is set up |
 
-- **Structured answers:** a request's JSON schema becomes `response_format: json_schema`.
+- **Structured answers:** a request's JSON schema becomes `response_format: json_schema`, without `strict`: the
+  schema is the service's best effort, and the caller checks the answer against it.
 - **The output limit** goes as `max_completion_tokens` to OpenAI's own service (its newer models refuse `max_tokens`)
   and as `max_tokens` to every other server.
 - **Thinking, temperature and seed (1.1.0):** a request's `Reasoning` goes as `reasoning_effort` (`none`, `low`,
@@ -21,7 +22,9 @@ Plain HTTP, no vendor SDK.
   with `Reasoning = None` is the usual way on.
 - **The least thinking a model takes (1.1.1):** OpenAI's own models differ in it (gpt-5.1 and later `none`, gpt-5
   `minimal`, the o-series `low`), so a request with `Reasoning = None` that OpenAI's own service refuses (HTTP 400) is
-  asked again with `minimal`, then `low`; a refusal of all three is the refusal. Other servers get `none` once.
+  asked again with `minimal`, then `low`, then with no effort named (a model that does not think takes none); a
+  refusal of all four is the refusal. Any HTTP 400 moves to the next step, since the service's words are not read.
+  Other servers get `none` once.
 - **Retries** of 408, 409, 429, 5xx and dropped connections, as many as the connection allows, waiting what the
   service's `Retry-After` asks (at most 30 s) or 0.5 s doubling to 8 s. A refused request (other 4xx) and a timeout
   are not retried.
@@ -42,3 +45,18 @@ var answer = await provider.SendAsync(new IntelligenceRequest { Content = "...",
 The plugin registers its factory under the key `openai`; it reads no settings and no key at registration. A local
 server's context length is its own setting (Ollama: `OLLAMA_CONTEXT_LENGTH`; LM Studio: when the model is loaded): a
 prompt longer than it is cut by the server, not refused.
+
+## Conversations and streams (1.2.0)
+
+The provider is also an `IIntelligenceStreamingProvider` over Chat Completions: a person's text and images, the model's
+tool calls, each tool's answer as a `tool` message (a failed one marked `[error] `: the protocol has no flag), the tools
+as functions. A stream is asked again only before its answer began. OpenAI's own service is known to call tools; a
+compatible server's capabilities are unknown until the host states them. Images in a tool's answer are refused. A call
+a server sends without an id gets one of its own, unique in the conversation. An error said inside a stream fails it
+with its category (`rate_limit` as `Throttled`, `server_error` as `Unavailable`, any other as `Rejected`); a stream
+line longer than 4 MB is refused while it is read, and a body that breaks off after its headers is `Network`.
+
+## Namespaces (3.0.0)
+
+The provider, its factory and its plugin stay in this package's root namespace; the contract's types moved by kind
+(`OutWit.Shared.Intelligence.Providers.Interfaces`, `.Model`, `.Exceptions`, `.Utils`).

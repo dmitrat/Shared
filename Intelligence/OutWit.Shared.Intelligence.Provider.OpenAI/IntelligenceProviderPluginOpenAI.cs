@@ -1,7 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using OutWit.Common.Plugins.Abstractions;
 using OutWit.Common.Plugins.Abstractions.Attributes;
-using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Provider.OpenAI
 {
@@ -10,7 +10,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
     /// <see cref="IIntelligenceProviderFactory"/>. It reads no settings and no key at registration: a host passes
     /// both with each connection.
     /// </summary>
-    [WitPluginManifest("OpenAI-compatible Intelligence Provider", Version = "1.0.0")]
+    [WitPluginManifest("OpenAI-compatible Intelligence Provider", Version = "3.0.0")]
     public sealed class IntelligenceProviderPluginOpenAI : WitPluginBase, IIntelligenceProviderPlugin
     {
         #region IWitPlugin

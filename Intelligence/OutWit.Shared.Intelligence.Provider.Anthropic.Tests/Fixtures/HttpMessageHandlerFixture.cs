@@ -30,7 +30,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
             var status = StatusSequence.Count > 0 ? StatusSequence.Dequeue() : Status;
             if (status != HttpStatusCode.OK && RawResponse is null)
                 body = """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""";
-            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, status == HttpStatusCode.OK ? ContentType : "application/json") };
         }
 
         #endregion
@@ -60,6 +60,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
         public string? RawResponse { get; set; }
+
+        public string ContentType { get; set; } = "application/json";
 
         public Queue<HttpStatusCode> StatusSequence { get; } = new();
 

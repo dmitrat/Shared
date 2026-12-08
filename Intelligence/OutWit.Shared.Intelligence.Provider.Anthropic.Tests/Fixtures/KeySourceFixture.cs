@@ -1,4 +1,4 @@
-using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
 {
