@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using OutWit.Shared.Intelligence.Tools.Exceptions;
+using OutWit.Shared.Intelligence.Tools.Interfaces;
+using OutWit.Shared.Intelligence.Tools.Model;
 
 namespace OutWit.Shared.Intelligence.Tools.Tests;
 
@@ -221,6 +224,80 @@ public class IntelligenceToolDispatcherTests
 
     #endregion
 
+    #region Fail-Closed Tests
+
+    [Test]
+    public async Task ADecisionNotKnownOrNoneRunsNothingTest()
+    {
+        Register("run", RUN_SCHEMA, _ => Ok());
+
+        var unknown = await Dispatcher(new Deciding(new IntelligenceToolDecision { Kind = (IntelligenceToolDecisionKind)99 }))
+            .InvokeAsync(Call("run", """{ "spec": "a.json" }"""), CancellationToken.None);
+        var none = await Dispatcher(new Deciding(null!)).InvokeAsync(Call("run", """{ "spec": "a.json" }"""), CancellationToken.None);
+
+        Assert.That(new[] { unknown.Status, none.Status }, Is.All.EqualTo(IntelligenceToolStatus.Refused));
+        Assert.That(m_ran, Is.Empty);
+    }
+
+    [Test]
+    public async Task APolicyThatFailsRunsNothingAndSaysSoTest()
+    {
+        Register("run", RUN_SCHEMA, _ => Ok());
+        var logger = new Recording();
+
+        var result = await Dispatcher(new FailingPolicy(), logger).InvokeAsync(Call("run", """{ "spec": "a.json" }"""), CancellationToken.None);
+
+        Assert.That((result.Status, result.Code), Is.EqualTo((IntelligenceToolStatus.Failed, IntelligenceToolDispatcher.DISPATCH_FAULT)));
+        Assert.That(result.Message, Does.Not.Contain("policy store"), "the exception's words stay in the log");
+        Assert.That(m_ran, Is.Empty);
+        Assert.That(logger.Exceptions, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AnAnswerDeclaredButNotJsonIsAFailureTest()
+    {
+        m_registry.Register(new IntelligenceToolContribution(new IntelligenceToolDefinition { Name = "say", OutputSchema = """{ "type": "string" }""" },
+            new Answering(IntelligenceToolResult.Succeeded("hello"))));
+
+        var result = await Dispatcher().InvokeAsync(Call("say", "{ }"), CancellationToken.None);
+
+        Assert.That((result.Status, result.Code), Is.EqualTo((IntelligenceToolStatus.Failed, IntelligenceToolDispatcher.INVALID_ANSWER)));
+        Assert.That(result.Message, Does.EndWith("the answer is not JSON"));
+    }
+
+    [Test]
+    public async Task AResultTheHandlerKeepsIsNeverChangedTest()
+    {
+        var kept = IntelligenceToolResult.Succeeded("same");
+        m_registry.Register(new IntelligenceToolContribution(new IntelligenceToolDefinition { Name = "kept" }, new Answering(kept)));
+
+        var result = await Dispatcher().InvokeAsync(Call("kept", "{ }"), CancellationToken.None);
+
+        Assert.That(result.Tool, Is.EqualTo("kept"));
+        Assert.That((kept.Tool, kept.InvocationId), Is.EqualTo((string.Empty, Guid.Empty)));
+    }
+
+    [Test]
+    public async Task AStepSaidAfterTheAnswerIsDroppedTest()
+    {
+        IProgress<IntelligenceToolStep>? kept = null;
+        var steps = new List<IntelligenceToolStep>();
+        m_registry.Register(new IntelligenceToolContribution(new IntelligenceToolDefinition { Name = "late" },
+            new IntelligenceToolHandlerJson((_, progress, _) =>
+            {
+                kept = progress;
+                progress?.Report(new IntelligenceToolStep("running"));
+                return Task.FromResult(Ok());
+            })));
+
+        await Dispatcher().InvokeAsync(new IntelligenceToolInvocation("late", default) { Progress = new Collecting(steps) }, CancellationToken.None);
+        kept?.Report(new IntelligenceToolStep("too late"));
+
+        Assert.That(steps.Select(step => step.Words), Is.EqualTo(new[] { "running" }));
+    }
+
+    #endregion
+
     #region Tools
 
     private IntelligenceToolDispatcher Dispatcher(IIntelligenceToolPolicy? policy = null, ILogger? logger = null)
@@ -270,6 +347,22 @@ public class IntelligenceToolDispatcherTests
         public ValueTask<IntelligenceToolResult> InvokeAsync(IntelligenceToolInvocation invocation, CancellationToken cancellationToken)
         {
             throw new IntelligenceToolRefusedException("not today");
+        }
+    }
+
+    private sealed class FailingPolicy : IIntelligenceToolPolicy
+    {
+        public ValueTask<IntelligenceToolDecision> DecideAsync(IntelligenceToolCatalogEntry tool, IntelligenceToolInvocation invocation, CancellationToken cancellationToken)
+        {
+            throw new InvalidOperationException("the policy store is down");
+        }
+    }
+
+    private sealed class Answering(IntelligenceToolResult result) : IIntelligenceToolHandler
+    {
+        public ValueTask<IntelligenceToolResult> InvokeAsync(IntelligenceToolInvocation invocation, CancellationToken cancellationToken)
+        {
+            return new ValueTask<IntelligenceToolResult>(result);
         }
     }
 

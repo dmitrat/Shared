@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using OutWit.Shared.Intelligence.Provider.OpenAI.Tests.Fixtures;
 using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Exceptions;
+using OutWit.Shared.Intelligence.Providers.Model;
 
 namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
 {
@@ -86,6 +88,18 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
                 Assert.That((response.Usage.InputTokens, response.Usage.OutputTokens, response.Usage.CachedInputTokens, response.Usage.ReasoningTokens), Is.EqualTo(((int?)42, (int?)17, (int?)8, (int?)null)),
                     "a count the service did not give is unknown, not zero");
             });
+        }
+
+        [Test]
+        public async Task ACallWithoutAnIdGetsOneOfItsOwnTest()
+        {
+            var server = new ChatServerFixture().Then(HttpStatusCode.OK, Calls("tool_calls", ("", "weather", """{"city":"Haifa"}"""), ("", "weather", """{"city":"Acre"}""")));
+
+            var response = await Provider(server, LOCAL).ConverseAsync(Turn(IntelligenceMessage.User("Weather in both?")));
+
+            var ids = response.Message.ToolCalls.Select(call => call.CallId).ToList();
+            Assert.That(ids, Is.All.StartsWith("call_"));
+            Assert.That(ids.Distinct().Count(), Is.EqualTo(2));
         }
 
         [Test]
@@ -247,14 +261,29 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
             });
         }
 
-        [Test]
-        public async Task AStreamThatSaysItFailedIsAFailureTest()
+        [TestCase("""{"error":{"message":"no"}}""", IntelligenceTransportErrorCode.Rejected)]
+        [TestCase("""{"error":{"type":"server_error","message":"overloaded"}}""", IntelligenceTransportErrorCode.Unavailable)]
+        [TestCase("""{"error":{"code":"rate_limit_exceeded","message":"slow down"}}""", IntelligenceTransportErrorCode.Throttled)]
+        public async Task AStreamThatSaysItFailedIsAFailureOfItsKindTest(string chunk, IntelligenceTransportErrorCode code)
         {
-            var server = new ChatServerFixture().Then(HttpStatusCode.OK, Sse("""{"error":{"message":"overloaded"}}"""));
+            var server = new ChatServerFixture().Then(HttpStatusCode.OK, Sse(chunk));
 
             var events = await Events(Provider(server, LOCAL), Turn(IntelligenceMessage.User("Hi")));
 
-            Assert.That((events[^1].Kind, events[^1].Error), Is.EqualTo((IntelligenceStreamEventKind.Failed, (IntelligenceTransportErrorCode?)IntelligenceTransportErrorCode.Rejected)));
+            Assert.That((events[^1].Kind, events[^1].Error), Is.EqualTo((IntelligenceStreamEventKind.Failed, (IntelligenceTransportErrorCode?)code)));
+        }
+
+        [Test]
+        public async Task AStreamedCallWithoutAnIdGetsOneOfItsOwnTest()
+        {
+            var server = new ChatServerFixture().Then(HttpStatusCode.OK, Sse(
+                """{"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"weather","arguments":"{\"city\":\"Haifa\"}"}}]}}]}""",
+                """{"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""",
+                "[DONE]"));
+
+            var events = await Events(Provider(server, LOCAL), Turn(IntelligenceMessage.User("Hi")));
+
+            Assert.That(events[^1].Response!.Message.ToolCalls.Single().CallId, Does.StartWith("call_").And.Length.GreaterThan(10), "not the index, which a next answer would repeat");
         }
 
         [Test]

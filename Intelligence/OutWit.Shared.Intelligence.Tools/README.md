@@ -12,33 +12,56 @@ validation, the same policy and the same kinds of answer.
 | `IntelligenceToolDefinition` | what a tool is: its owner, name (1-64 of letters, digits, `_`, `-`), version, title, description, the canonical JSON schema of its arguments (and of its answer, when declared), and what a call does: `Effect`, `DataClass`, `Affinity`, `Replay` |
 | `IIntelligenceToolHandler` | what runs it; `IntelligenceToolHandlerJson` for the common shape, a function from the arguments to a JSON answer |
 | `IntelligenceToolContribution` | a definition and its handler, as an owner registers them |
-| `IIntelligenceToolRegistry` / `IntelligenceToolRegistry` | the tools, in the order they came, one to a name: a second tool of a name is refused (`IntelligenceToolCollisionException`) and never stands in for the first; `Register` returns a lease that retires the tool; `Snapshot` gives a catalog that never changes, with a revision |
+| `IIntelligenceToolRegistry` / `IntelligenceToolRegistry` | the tools, in the order they came, one to a name: a second tool of a name is refused (`IntelligenceToolCollisionException`) and never stands in for the first; `Register` returns a lease that retires the tool; `Snapshot` gives a catalog that never changes, with a revision (an entry keeps its own copy of the definition and gives out copies) |
 | `IntelligenceToolSchema` | the gate: a call's arguments held to the schema before anything runs, refused in words that say which argument and why |
 | `IIntelligenceToolPolicy` | the host's decision about each call: `Allow`, `Deny` or `RequireApproval` (`IntelligenceToolPolicyAllowAll` allows all) |
-| `IIntelligenceToolDispatcher` / `IntelligenceToolDispatcher` | the one way a call reaches a tool: resolve, validate, decide, run, hold a declared answer to its schema |
+| `IIntelligenceToolDispatcher` / `IntelligenceToolDispatcher` | the one way a call reaches a tool: resolve, validate, decide, run, hold a declared answer to its schema. It fails closed: only `Allow` runs a call; a decision it does not know, or none, refuses it, and a fault of the registry or the policy is `Failed` with the code `dispatch-fault` |
 | `IntelligenceToolInvocation` | one call: what the caller sent (name, arguments, call id: untrusted) apart from what the host knows (origin, session, principal, progress: trusted) |
 | `IntelligenceToolResult` | how the call ended (`Succeeded`, `Refused`, `InvalidArguments`, `NotAvailable`, `StaleContext`, `ApprovalRequired`, `Cancelled`, `Failed`, `OutcomeUnknown`), the answer's parts, a safe code and words |
 | `IntelligenceToolStep` | how far a long call has come: what it is at, and the share done where known |
+
+## Namespaces (3.0.0)
+
+As in OutWit.Common: `OutWit.Shared.Intelligence.Tools` holds the implementations (`IntelligenceToolRegistry`,
+`IntelligenceToolDispatcher`, `IntelligenceToolHandlerJson`, `IntelligenceToolPolicyAllowAll`); `.Interfaces` the
+contracts; `.Model` the data and its enumerations (definitions, calls, results, decisions, catalogs); `.Exceptions` the
+refusal, collision and schema failures; `.Schema` the schema gate; `.Utils` the tool name rule.
 
 ## The schema it holds
 
 A documented subset of JSON Schema, enforced whole, at any depth: `type` (a name or a list), `properties`, `required`,
 `additionalProperties` (true, false or a schema), `enum`, `const`, `minimum`, `maximum`, `exclusiveMinimum`,
 `exclusiveMaximum`, `minLength`, `maxLength`, `pattern`, `items`, `minItems`, `maxItems`. `description`, `title`,
-`default`, `examples` and `format` describe and are read by no one. Any other keyword (`oneOf`, `$ref`, ...) is refused
-when the tool is registered: a schema never promises a check that is not made.
+`default`, `examples`, `format`, `$schema` and `$comment` describe and are read by no one. Any other keyword (`oneOf`,
+`$ref`, ...), a keyword or a property named twice, and an empty list of types are refused when the tool is registered:
+a schema never promises a check that is not made. What the schema says of the arguments as a whole (`type`, `enum`,
+`const`) holds too.
+
+As in JSON Schema:
+- a number with a zero fraction (`1.0`) is an integer, and a number beyond what a decimal holds is still held to its
+  bounds (one beyond a double is refused);
+- a length counts Unicode characters: a character outside the basic plane counts once;
+- a `pattern` matches anywhere in the string unless it anchors itself.
+
+Unlike JSON Schema's ECMA-262, a `pattern` is a .NET regular expression (culture-invariant, given 100 ms to match):
+keep to the syntax both share.
 
 Two rules differ from JSON Schema's defaults, on purpose:
 - an argument sent as `null` is an argument not sent;
 - a tool takes no argument its schema does not name, unless `additionalProperties` says otherwise. An object member
-  without `properties` is free-form.
+  whose schema names no `properties` and says nothing of `additionalProperties` is free-form; one that says
+  `"additionalProperties": false` takes no members at all.
 
 A call's arguments are refused as well when they are longer than 1,000,000 characters, nest deeper than 32 levels, or
-give one member twice.
+give one member twice anywhere, however free-form its place. A declared answer is held to the same bounds, and must be
+JSON.
 
 ## A tool and a call
 
 ```csharp
+using OutWit.Shared.Intelligence.Tools;
+using OutWit.Shared.Intelligence.Tools.Model;
+
 var registry = new IntelligenceToolRegistry();
 registry.Register(new IntelligenceToolContribution(
     new IntelligenceToolDefinition
@@ -60,7 +83,9 @@ if (!result.IsSucceeded)
 A handler refuses a call by throwing `IntelligenceToolRefusedException`: the words go to the caller. Anything else it
 throws is a fault: logged by the tool's name and the call's id, and answered as `Failed` with the words the host
 chooses (`describeFault`); by default none of the exception's. A call whose own token is cancelled throws
-`OperationCanceledException`.
+`OperationCanceledException`. A handler's steps reach the caller's progress while the call runs; a step said after the
+call ended is dropped. The result the caller gets is a copy, named for its call: a result a handler keeps and gives
+again is never changed.
 
 ## What it does not do
 

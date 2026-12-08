@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using Anthropic.Models.Messages;
-using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Model;
 
 namespace OutWit.Shared.Intelligence.Provider.Anthropic
 {
@@ -58,6 +58,19 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             if (Matches(model, LOW_EFFORT))
                 return parameters with { OutputConfig = new OutputConfig { Format = parameters.OutputConfig?.Format, Effort = Effort.Low } };
             return parameters;
+        }
+
+        /// <summary>
+        /// Whether a request thinks as <see cref="Apply"/> sets it: a caller's effort, or a model that cannot stop
+        /// thinking. A model that thinks takes no forced choice of a tool.
+        /// </summary>
+        /// <param name="model">The model the request is sent to.</param>
+        /// <param name="reasoning">What the caller asked for.</param>
+        /// <returns>True when the model thinks.</returns>
+        internal static bool IsThinking(string model, IntelligenceReasoning reasoning)
+        {
+            return reasoning is IntelligenceReasoning.Low or IntelligenceReasoning.Medium or IntelligenceReasoning.High ||
+                   Matches(model, BETWEEN_TOOLS) || Matches(model, LOW_EFFORT);
         }
 
         // A family's own identifier or its dated snapshot, never a later model that shares the prefix:

@@ -13,6 +13,10 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Exceptions;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
+using OutWit.Shared.Intelligence.Providers.Model;
+using OutWit.Shared.Intelligence.Providers.Utils;
 
 namespace OutWit.Shared.Intelligence.Provider.OpenAI
 {
@@ -76,8 +80,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         private static readonly string[] KNOWN_FINISHES = ["stop", "length", "content_filter", "tool_calls", "function_call"];
 
         // OpenAI's own models differ in the least thinking they take: gpt-5.1 and later none, gpt-5 minimal, the
-        // o-series low. A request for none that one of them refuses is asked again with the next.
-        private static readonly string[] LEAST_EFFORTS = ["none", "minimal", "low"];
+        // o-series low, and a model that does not think takes no effort at all. A request for none that one of them
+        // refuses is asked again with the next.
+        private static readonly string?[] LEAST_EFFORTS = ["none", "minimal", "low", null];
 
         #endregion
 
@@ -85,7 +90,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
 
         private readonly IntelligenceConnection m_connection;
         private readonly ILogger m_logger;
-        private readonly OpenAITransport m_transport;
+        private readonly TransportOpenAI m_transport;
 
         #endregion
 
@@ -109,7 +114,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         {
             m_connection = (connection ?? throw new ArgumentNullException(nameof(connection))).Clone();
             m_logger = logger ?? NullLogger.Instance;
-            m_transport = new OpenAITransport(m_connection, keys ?? throw new ArgumentNullException(nameof(keys)),
+            m_transport = new TransportOpenAI(m_connection, keys ?? throw new ArgumentNullException(nameof(keys)),
                 client ?? throw new ArgumentNullException(nameof(client)), m_logger, delay ?? throw new ArgumentNullException(nameof(delay)), maximumResponseBytes);
         }
 
@@ -123,25 +128,12 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         }
 
         // A request for no thinking to OpenAI's own service goes with the least effort the model takes; any other as it is.
-        private async Task<IntelligenceResponse> SendLeastAsync(IntelligenceRequest request, string model, CancellationToken cancellationToken)
+        private Task<IntelligenceResponse> SendLeastAsync(IntelligenceRequest request, string model, CancellationToken cancellationToken)
         {
-            if (request.Reasoning != IntelligenceReasoning.None || !IsOpenAI())
-                return await SendCheckedAsync(request, Body(request, model), cancellationToken).ConfigureAwait(false);
-
-            for (var step = 0; ; step++)
-            {
-                try
-                {
-                    return await SendCheckedAsync(request, Body(request, model, LEAST_EFFORTS[step]), cancellationToken).ConfigureAwait(false);
-                }
-                catch (IntelligenceTransportException exception) when (exception.StatusCode == (int)HttpStatusCode.BadRequest && step + 1 < LEAST_EFFORTS.Length)
-                {
-                    m_logger.LogInformation("The service refused the effort {Effort}; asked again with {Next}", LEAST_EFFORTS[step], LEAST_EFFORTS[step + 1]);
-                }
-            }
+            return WithLeastAsync(EffortsOf(request.Reasoning), effort => SendCheckedAsync(request, Body(request, model, effort), cancellationToken));
         }
 
-        private string Body(IntelligenceRequest request, string model, string? effort = null)
+        private string Body(IntelligenceRequest request, string model, string? effort)
         {
             var messages = new JsonArray();
             if (!string.IsNullOrWhiteSpace(request.Instructions))
@@ -150,8 +142,8 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             var body = new JsonObject { ["model"] = model, ["messages"] = messages, ["stream"] = false };
             body[IsOpenAI() ? "max_completion_tokens" : "max_tokens"] = request.MaximumOutputTokens;
             // The protocol's own control of thinking; Ollama and LM Studio honour it too (none turns the thinking off).
-            if (request.Reasoning != IntelligenceReasoning.Default)
-                body["reasoning_effort"] = effort ?? EffortOf(request.Reasoning);
+            if (effort is not null)
+                body["reasoning_effort"] = effort;
             if (request.Temperature is { } temperature)
                 body["temperature"] = temperature;
             if (request.Seed is { } seed)
@@ -196,7 +188,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 var choice = root.GetProperty("choices")[0];
                 var message = choice.GetProperty("message");
                 var content = message.TryGetProperty("content", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-                var refused = message.TryGetProperty("refusal", out var refusal) && refusal.ValueKind == JsonValueKind.String && refusal.GetString()!.Length > 0;
+                var refused = message.TryGetProperty("refusal", out var refusal) && refusal.ValueKind == JsonValueKind.String && refusal.GetString() is { Length: > 0 };
                 var finish = choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String ? reason.GetString() : null;
                 var response = new IntelligenceResponse
                 {
@@ -208,7 +200,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                         _ => IntelligenceStopKind.Incomplete
                     },
                     Text = refused ? null : content,
-                    ModelId = root.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String ? model.GetString()! : string.Empty,
+                    ModelId = root.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String ? model.GetString() ?? string.Empty : string.Empty,
                     InputTokens = Tokens(root, "prompt_tokens"),
                     OutputTokens = Tokens(root, "completion_tokens")
                 };
@@ -246,14 +238,15 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             if (m_connection.Problem() is not null)
                 throw new IntelligenceTransportException(request.Label, IntelligenceTransportErrorCode.NotConfigured);
 
-            var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId!.Trim();
+            var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId.Trim();
             if (!IntelligenceModelId.IsValid(model))
                 throw new IntelligenceTransportException(request.Label, IntelligenceTransportErrorCode.NotConfigured);
 
             return model;
         }
 
-        // The efforts a turn is asked with, in turn: OpenAI's own service is asked for no thinking with the least its model takes.
+        // The efforts a request is asked with, in turn: OpenAI's own service is asked for no thinking with the least its
+        // model takes, and at last with none named. Any 400 moves to the next: the service's words are not read.
         private IReadOnlyList<string?> EffortsOf(IntelligenceReasoning reasoning)
         {
             if (reasoning == IntelligenceReasoning.Default)
@@ -306,7 +299,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                     m_logger.LogWarning("The connection is not usable; no request was sent");
                     throw new IntelligenceTransportException(request.Label, IntelligenceTransportErrorCode.NotConfigured);
                 }
-                var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId!.Trim();
+                var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId.Trim();
                 if (!IntelligenceModelId.IsValid(model))
                     throw new IntelligenceTransportException(request.Label, IntelligenceTransportErrorCode.NotConfigured);
                 m_logger.LogInformation("Request started: model {Model}, output token limit {MaximumTokens}", model, request.MaximumOutputTokens);
@@ -341,9 +334,16 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             using (m_logger.BeginScope(new Dictionary<string, object> { ["IntelligenceLabel"] = request.Label ?? string.Empty }))
             {
                 m_logger.LogInformation("Conversation turn started: model {Model}, {Messages} messages, {Tools} tools", model, request.Messages.Count, request.Tools.Count);
-                var text = await WithLeastAsync(EffortsOf(request.Reasoning), effort =>
-                    m_transport.PostAsync(request.Label, BaseUrl() + CHAT, OpenAIConversationWire.Body(request, model, IsOpenAI(), effort, stream: false), cancellationToken)).ConfigureAwait(false);
-                return OpenAIConversationWire.Response(text, request.Label);
+                try
+                {
+                    var text = await WithLeastAsync(EffortsOf(request.Reasoning), effort =>
+                        m_transport.PostAsync(request.Label, BaseUrl() + CHAT, ConversationWireOpenAI.Body(request, model, IsOpenAI(), effort, stream: false), cancellationToken)).ConfigureAwait(false);
+                    return ConversationWireOpenAI.Response(text, request.Label);
+                }
+                catch (IntelligenceEnvelopeException exception) when (exception.Label is null && request.Label is not null)
+                {
+                    throw new IntelligenceEnvelopeException(request.Label);
+                }
             }
         }
 
@@ -362,10 +362,10 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
 
             // Asked again only while no answer began: an answer once begun is never asked twice.
             using var answer = await WithLeastAsync(EffortsOf(request.Reasoning), effort =>
-                m_transport.OpenStreamAsync(request.Label, BaseUrl() + CHAT, OpenAIConversationWire.Body(request, model, IsOpenAI(), effort, stream: true), cancellationToken)).ConfigureAwait(false);
+                m_transport.OpenStreamAsync(request.Label, BaseUrl() + CHAT, ConversationWireOpenAI.Body(request, model, IsOpenAI(), effort, stream: true), cancellationToken)).ConfigureAwait(false);
             var stream = await answer.Response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             var assembler = new IntelligenceStreamAssembler(request.CorrelationId);
-            await foreach (var item in OpenAIStreamReader.ReadAsync(stream, assembler, answer.Timeout, m_transport.RequestTimeout, m_transport.MaximumResponseBytes, cancellationToken).ConfigureAwait(false))
+            await foreach (var item in StreamReaderOpenAI.ReadAsync(stream, assembler, answer.Timeout, m_transport.RequestTimeout, m_transport.MaximumResponseBytes, cancellationToken).ConfigureAwait(false))
                 yield return item;
         }
 

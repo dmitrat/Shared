@@ -2,13 +2,19 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using OutWit.Shared.Intelligence.Tools.Exceptions;
+using OutWit.Shared.Intelligence.Tools.Interfaces;
+using OutWit.Shared.Intelligence.Tools.Model;
 
 namespace OutWit.Shared.Intelligence.Tools
 {
     /// <summary>
     /// The dispatcher over a registry: resolve, validate, decide, run, check the answer, and say how the call ended.
     /// A fault of a tool is logged by the tool's name and the call's id and comes back as
-    /// <see cref="IntelligenceToolStatus.Failed"/>, in the words the host chooses (by default, none of the exception's).
+    /// <see cref="IntelligenceToolStatus.Failed"/>, in the words the host chooses (by default, none of the exception's);
+    /// so does a fault of the host's registry or policy. Only a decision that allows the call runs it: a decision the
+    /// dispatcher does not know, or none, refuses it. A tool's steps reach the caller while the call runs and never after
+    /// its result.
     /// </summary>
     public sealed class IntelligenceToolDispatcher : IIntelligenceToolDispatcher
     {
@@ -31,6 +37,9 @@ namespace OutWit.Shared.Intelligence.Tools
 
         /// <summary>The code of a tool's fault.</summary>
         public const string FAULT = "fault";
+
+        /// <summary>The code of a fault of the host's registry or policy, before the tool ran.</summary>
+        public const string DISPATCH_FAULT = "dispatch-fault";
 
         #endregion
 
@@ -74,24 +83,44 @@ namespace OutWit.Shared.Intelligence.Tools
             ArgumentNullException.ThrowIfNull(invocation);
             cancellationToken.ThrowIfCancellationRequested();
 
-            var tool = m_registry.Snapshot().Find(invocation.Name);
-            if (tool == null)
-                return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.NotAvailable, $"there is no tool '{invocation.Name}' here", UNKNOWN_TOOL), invocation);
-
-            if (tool.Input.WhyNot(invocation.Arguments) is { } why)
-                return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.InvalidArguments, why, INVALID_ARGUMENTS), invocation);
-
-            var decision = await m_policy.DecideAsync(tool, invocation, cancellationToken).ConfigureAwait(false);
-            switch (decision.Kind)
+            IntelligenceToolCatalogEntry? tool;
+            IntelligenceToolDecision? decision;
+            try
             {
-                case IntelligenceToolDecisionKind.Deny:
-                    return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.Refused, decision.Reason, DENIED), invocation);
+                tool = m_registry.Snapshot().Find(invocation.Name);
+                if (tool == null)
+                    return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.NotAvailable, $"there is no tool '{invocation.Name}' here", UNKNOWN_TOOL), invocation);
+
+                if (tool.Input.WhyNot(invocation.Arguments) is { } why)
+                    return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.InvalidArguments, why, INVALID_ARGUMENTS), invocation);
+
+                decision = await m_policy.DecideAsync(tool, invocation, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                m_logger?.LogWarning(exception, "the call of {Tool} could not be dispatched (call {InvocationId})", invocation.Name, invocation.InvocationId);
+                return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.Failed, "the host could not decide on the call", DISPATCH_FAULT), invocation);
+            }
+
+            switch (decision?.Kind)
+            {
+                case IntelligenceToolDecisionKind.Allow:
+                    return Stamped(await RunAsync(tool, invocation, cancellationToken).ConfigureAwait(false), invocation);
 
                 case IntelligenceToolDecisionKind.RequireApproval:
                     return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.ApprovalRequired, decision.Reason, APPROVAL_REQUIRED), invocation);
-            }
 
-            return Stamped(await RunAsync(tool, invocation, cancellationToken).ConfigureAwait(false), invocation);
+                case IntelligenceToolDecisionKind.Deny:
+                    return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.Refused, decision.Reason, DENIED), invocation);
+
+                default:
+                    // Fail closed: what the dispatcher does not know is no permission.
+                    return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.Refused, "the host's policy did not allow the call", DENIED), invocation);
+            }
         }
 
         #endregion
@@ -100,11 +129,13 @@ namespace OutWit.Shared.Intelligence.Tools
 
         private async Task<IntelligenceToolResult> RunAsync(IntelligenceToolCatalogEntry tool, IntelligenceToolInvocation invocation, CancellationToken cancellationToken)
         {
-            var name = tool.Definition.Name;
+            var name = tool.Name;
             IntelligenceToolResult result;
+            var gate = invocation.Progress is { } progress ? new ProgressGate(progress) : null;
             try
             {
-                result = await tool.Handler.InvokeAsync(invocation, cancellationToken).ConfigureAwait(false)
+                var gated = gate is null ? invocation : invocation.Reporting(gate);
+                result = await tool.Handler.InvokeAsync(gated, cancellationToken).ConfigureAwait(false)
                          ?? throw new InvalidOperationException($"the handler of '{name}' gave no result");
             }
             catch (IntelligenceToolRefusedException refusal)
@@ -120,21 +151,53 @@ namespace OutWit.Shared.Intelligence.Tools
                 m_logger?.LogWarning(exception, "the tool {Tool} failed (call {InvocationId})", name, invocation.InvocationId);
                 return IntelligenceToolResult.Ended(IntelligenceToolStatus.Failed, m_describeFault(name, exception), FAULT);
             }
-
-            if (result.IsSucceeded && tool.Output != null && result.Json is { } answer && tool.Output.WhyNotAnswer(answer) is { } wrong)
+            finally
             {
-                m_logger?.LogWarning("the tool {Tool} answered otherwise than it declares (call {InvocationId}): {Why}", name, invocation.InvocationId, wrong);
-                return IntelligenceToolResult.Ended(IntelligenceToolStatus.Failed, $"the answer of '{name}' is not what the tool declares: {wrong}", INVALID_ANSWER);
+                gate?.Close();
+            }
+
+            // A tool that declares its answer answers in JSON, and as declared.
+            if (result.IsSucceeded && tool.Output != null)
+            {
+                var wrong = result.Json is { } answer ? tool.Output.WhyNotAnswer(answer) : "the answer is not JSON";
+                if (wrong != null)
+                {
+                    m_logger?.LogWarning("the tool {Tool} answered otherwise than it declares (call {InvocationId}): {Why}", name, invocation.InvocationId, wrong);
+                    return IntelligenceToolResult.Ended(IntelligenceToolStatus.Failed, $"the answer of '{name}' is not what the tool declares: {wrong}", INVALID_ANSWER);
+                }
             }
 
             return result;
         }
 
+        // The result named for its call: a copy, so a result the handler keeps and gives again is never changed.
         private static IntelligenceToolResult Stamped(IntelligenceToolResult result, IntelligenceToolInvocation invocation)
         {
-            result.Tool = invocation.Name;
-            result.InvocationId = invocation.InvocationId;
-            return result;
+            var stamped = result.Clone();
+            stamped.Tool = invocation.Name;
+            stamped.InvocationId = invocation.InvocationId;
+            return stamped;
+        }
+
+        #endregion
+
+        #region Nested
+
+        // Passes a tool's steps on while the call runs; a step said after the call ended is dropped.
+        private sealed class ProgressGate(IProgress<IntelligenceToolStep> inner) : IProgress<IntelligenceToolStep>
+        {
+            private volatile bool m_isClosed;
+
+            public void Report(IntelligenceToolStep value)
+            {
+                if (!m_isClosed)
+                    inner.Report(value);
+            }
+
+            public void Close()
+            {
+                m_isClosed = true;
+            }
         }
 
         #endregion

@@ -1,6 +1,8 @@
 using System;
 using Microsoft.Extensions.Logging;
-using OutWit.Shared.Intelligence.Tools;
+using OutWit.Shared.Intelligence.Agent.Interfaces;
+using OutWit.Shared.Intelligence.Agent.Model;
+using OutWit.Shared.Intelligence.Tools.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Agent
 {
@@ -41,7 +43,11 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <inheritdoc />
         public IIntelligenceAgentSession OpenSession(IntelligenceAgentSessionOptions options)
         {
-            return new IntelligenceAgentSession(options ?? throw new ArgumentNullException(nameof(options)), m_registry, m_dispatcher, m_logger);
+            ArgumentNullException.ThrowIfNull(options);
+            ArgumentNullException.ThrowIfNull(options.Provider);
+
+            // The session keeps its own copy: options changed after it opened change nothing in it.
+            return new IntelligenceAgentSession(options.Clone(), m_registry, m_dispatcher, m_logger);
         }
 
         #endregion

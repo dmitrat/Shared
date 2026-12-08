@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
+using OutWit.Shared.Intelligence.Providers.Model;
 
 namespace OutWit.Shared.Intelligence.Agent.Tests.Fakes;
 
@@ -13,6 +15,8 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
 
     private readonly Queue<Func<IntelligenceConversationRequest, IntelligenceConversationResponse>> m_script = new();
 
+    private int m_ids;
+
     #endregion
 
     #region Functions
@@ -25,7 +29,9 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
 
     public ScriptedProvider ThenCall(string name, string arguments, string id = "")
     {
-        return Then(_ => Calls((string.IsNullOrEmpty(id) ? "call_" + (m_script.Count + Requests.Count) : id, name, arguments)));
+        // The id is fixed when the answer is scripted, so every call of a script has its own.
+        var callId = string.IsNullOrEmpty(id) ? "call_" + m_ids++ : id;
+        return Then(_ => Calls((callId, name, arguments)));
     }
 
     public ScriptedProvider ThenSay(string text, IntelligenceConversationStopKind stop = IntelligenceConversationStopKind.Complete)

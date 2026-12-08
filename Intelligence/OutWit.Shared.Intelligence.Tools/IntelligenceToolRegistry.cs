@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using OutWit.Shared.Intelligence.Tools.Exceptions;
+using OutWit.Shared.Intelligence.Tools.Interfaces;
+using OutWit.Shared.Intelligence.Tools.Model;
 
 namespace OutWit.Shared.Intelligence.Tools
 {
@@ -39,9 +42,9 @@ namespace OutWit.Shared.Intelligence.Tools
 
             lock (m_lock)
             {
-                var holder = m_tools.FirstOrDefault(tool => string.Equals(tool.Definition.Name, entry.Definition.Name, StringComparison.Ordinal));
+                var holder = m_tools.FirstOrDefault(tool => string.Equals(tool.Name, entry.Name, StringComparison.Ordinal));
                 if (holder != null)
-                    throw new IntelligenceToolCollisionException(entry.Definition.Name, entry.Definition.Owner, holder.Definition.Owner);
+                    throw new IntelligenceToolCollisionException(entry.Name, entry.Definition.Owner, holder.Definition.Owner);
 
                 m_tools.Add(entry);
                 Changed();

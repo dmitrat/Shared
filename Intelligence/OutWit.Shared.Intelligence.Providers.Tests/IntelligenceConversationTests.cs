@@ -1,4 +1,5 @@
-using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Model;
+using OutWit.Shared.Intelligence.Providers.Utils;
 
 namespace OutWit.Shared.Intelligence.Providers.Tests
 {
@@ -25,6 +26,9 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         [TestCase("person-calls", "message 1, a person's, holds what only a model or a tool may say")]
         [TestCase("same-id", "message 4 has a tool call without an id of its own")]
         [TestCase("broken-arguments", "message 2 has a tool call whose arguments are not a JSON object")]
+        [TestCase("ends-open", "the conversation leaves the call 'c1' unanswered")]
+        [TestCase("model-first", "a conversation begins with a person's message")]
+        [TestCase("model-last", "a conversation ends with a person's message or the tools' answers, not the model's")]
         public void AConversationNotWellFormedSaysWhyTest(string shape, string why)
         {
             var messages = shape switch
@@ -35,6 +39,9 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
                 "skipped" => [IntelligenceMessage.User("Hi"), Calling("c1"), IntelligenceMessage.User("Well?")],
                 "person-calls" => [new IntelligenceMessage { Role = IntelligenceRole.User, Parts = [new IntelligenceToolCallPart("c1", "weather", "{}")] }],
                 "same-id" => [IntelligenceMessage.User("Hi"), Calling("c1"), Answers("c1"), Calling("c1"), Answers("c1")],
+                "ends-open" => [IntelligenceMessage.User("Hi"), Calling("c1")],
+                "model-first" => [Saying("Hello."), IntelligenceMessage.User("Hi")],
+                "model-last" => [IntelligenceMessage.User("Hi"), Saying("Hello.")],
                 _ => [IntelligenceMessage.User("Hi"), new IntelligenceMessage { Role = IntelligenceRole.Assistant, Parts = [new IntelligenceToolCallPart("c1", "weather", "{\"city\":")] }]
             };
 
@@ -51,6 +58,11 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
             var none = Turn(IntelligenceMessage.User("Hi"));
             none.Tools = [];
             none.ToolChoice = IntelligenceToolChoice.REQUIRED;
+            var dotted = Turn(IntelligenceMessage.User("Hi"));
+            dotted.Tools = [new IntelligenceToolDeclaration { Name = "github.create_issue", InputSchema = """{"type":"object"}""" }];
+            var schema = Turn(IntelligenceMessage.User("Hi"));
+            schema.Tools = [];
+            schema.AnswerSchema = "[1]";
 
             Assert.Multiple(() =>
             {
@@ -59,6 +71,8 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
                 Assert.That(IntelligenceConversationCheck.Problem(none, 1000), Is.EqualTo("a tool is required, and none is declared"));
                 Assert.That(IntelligenceConversationCheck.Problem(Turn(IntelligenceMessage.User("Hi")), 10), Is.EqualTo("the output limit must be between 1 and 10"));
                 Assert.That(IntelligenceConversationCheck.Problem(Turn(), 1000), Is.EqualTo("a conversation has at least one message"));
+                Assert.That(IntelligenceConversationCheck.Problem(dotted, 1000), Does.StartWith("the tool 'github.create_issue' has a name vendors refuse"));
+                Assert.That(IntelligenceConversationCheck.Problem(schema, 1000), Is.EqualTo("the answer's schema is not a JSON object"));
             });
         }
 
@@ -89,6 +103,31 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
                 Assert.That(response.Message.Text, Is.EqualTo("Let me look."));
                 Assert.That(told.All(item => item.RequestId == "r1"), Is.True);
             });
+        }
+
+        [Test]
+        public void TextOnEitherSideOfABreakIsTwoPartsTest()
+        {
+            var assembler = new IntelligenceStreamAssembler("r1");
+            assembler.Text("Before.");
+            var at = assembler.Break();
+            assembler.Text("After.");
+
+            var response = assembler.Completed(IntelligenceConversationStopKind.Complete, "m1").Response!;
+
+            Assert.That(at, Is.EqualTo(1));
+            Assert.That(response.Message.Parts.OfType<IntelligenceTextPart>().Select(part => part.Text), Is.EqualTo(new[] { "Before.", "After." }));
+        }
+
+        [Test]
+        public void ACallEndedByTheAnswersEndTellsNoEventOfItsOwnTest()
+        {
+            var assembler = new IntelligenceStreamAssembler("r1");
+            var told = new List<IntelligenceStreamEvent?> { assembler.Started(), assembler.CallStarted("a", "weather"), assembler.Arguments("a", "{}") };
+            told.Add(assembler.Completed(IntelligenceConversationStopKind.ToolCalls, "m1"));
+
+            Assert.That(told.Select(item => item!.Sequence), Is.EqualTo(new long[] { 0, 1, 2, 3 }), "no number is skipped");
+            Assert.That(told[^1]!.Response!.Message.ToolCalls.Single().CallId, Is.EqualTo("a"));
         }
 
         [Test]
@@ -165,6 +204,11 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         private static IntelligenceMessage Calling(params string[] ids)
         {
             return new IntelligenceMessage { Role = IntelligenceRole.Assistant, Parts = ids.Select(id => (IntelligencePart)new IntelligenceToolCallPart(id, "weather", """{"city":"Haifa"}""")).ToList() };
+        }
+
+        private static IntelligenceMessage Saying(string text)
+        {
+            return new IntelligenceMessage { Role = IntelligenceRole.Assistant, Parts = [new IntelligenceTextPart(text)] };
         }
 
         private static IntelligenceMessage Answers(params string[] ids)

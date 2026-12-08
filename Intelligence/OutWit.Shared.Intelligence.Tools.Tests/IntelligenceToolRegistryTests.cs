@@ -1,4 +1,7 @@
 using System.Text.Json;
+using OutWit.Shared.Intelligence.Tools.Exceptions;
+using OutWit.Shared.Intelligence.Tools.Interfaces;
+using OutWit.Shared.Intelligence.Tools.Model;
 
 namespace OutWit.Shared.Intelligence.Tools.Tests;
 
@@ -115,6 +118,21 @@ public class IntelligenceToolRegistryTests
         definition.Name = "renamed";
 
         Assert.That(registry.Snapshot().Find("whoami"), Is.Not.Null);
+    }
+
+    [Test]
+    public void WhatTheCatalogHoldsNeverChangesUnderItTest()
+    {
+        var registry = new IntelligenceToolRegistry();
+        var contribution = Tool("whoami", "host");
+        registry.Register(contribution);
+
+        contribution.Definition.Name = "renamed";
+        registry.Snapshot().Tools[0].Definition.Name = "changed";
+
+        var entry = registry.Snapshot().Find("whoami");
+        Assert.That(entry, Is.Not.Null);
+        Assert.That((entry!.Name, entry.Definition.Name), Is.EqualTo(("whoami", "whoami")));
     }
 
     [Test]

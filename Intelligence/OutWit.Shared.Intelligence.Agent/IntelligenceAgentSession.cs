@@ -6,8 +6,10 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using OutWit.Shared.Intelligence.Providers;
-using OutWit.Shared.Intelligence.Tools;
+using OutWit.Shared.Intelligence.Agent.Interfaces;
+using OutWit.Shared.Intelligence.Agent.Model;
+using OutWit.Shared.Intelligence.Providers.Model;
+using OutWit.Shared.Intelligence.Tools.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Agent
 {
@@ -34,6 +36,8 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private CancellationTokenSource? m_running;
 
+        private Task? m_turn;
+
         private bool m_isClosed;
 
         #endregion
@@ -56,6 +60,8 @@ namespace OutWit.Shared.Intelligence.Agent
         public async IAsyncEnumerable<IntelligenceAgentEvent> RunTurnAsync(IntelligenceUserTurn turn, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(turn);
+            if (string.IsNullOrWhiteSpace(turn.Text) && turn.Images.Count == 0)
+                throw new ArgumentException("a turn says something: text or an image", nameof(turn));
 
             CancellationTokenSource running;
             List<IntelligenceMessage> history;
@@ -75,6 +81,12 @@ namespace OutWit.Shared.Intelligence.Agent
             var events = Channel.CreateUnbounded<IntelligenceAgentEvent>(new UnboundedChannelOptions { SingleReader = true });
             var work = new IntelligenceAgentTurn(m_options, m_registry, m_dispatcher, m_logger, Id, history, turn, events.Writer);
             var task = Task.Run(() => work.RunAsync(running.Token, cancellationToken), CancellationToken.None);
+
+            // Whatever becomes of the turn, its reader is let go.
+            _ = task.ContinueWith(_ => events.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            lock (m_lock)
+                m_turn = task;
+
             try
             {
                 await foreach (var item in events.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
@@ -82,16 +94,31 @@ namespace OutWit.Shared.Intelligence.Agent
             }
             finally
             {
-                // A reader that stopped early cancels the turn: nothing runs that no one follows.
+                // A reader that stopped early cancels the turn: nothing runs that no one follows. A closed session keeps
+                // nothing of it, and a turn that broke leaves the transcript as it was; either way the session is free.
                 running.Cancel();
-                var left = await task.ConfigureAwait(false);
-                lock (m_lock)
+                List<IntelligenceMessage>? left = null;
+                try
                 {
-                    m_transcript = left;
-                    m_running = null;
+                    left = await task.ConfigureAwait(false);
                 }
+                catch (Exception exception)
+                {
+                    m_logger?.LogError(exception, "an agent's turn broke (session {SessionId})", Id);
+                }
+                finally
+                {
+                    lock (m_lock)
+                    {
+                        if (left is not null && !m_isClosed)
+                            m_transcript = left;
 
-                running.Dispose();
+                        m_running = null;
+                        m_turn = null;
+                    }
+
+                    running.Dispose();
+                }
             }
         }
 
@@ -103,16 +130,20 @@ namespace OutWit.Shared.Intelligence.Agent
         }
 
         /// <inheritdoc />
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
+            Task? turn;
             lock (m_lock)
             {
                 m_isClosed = true;
                 m_running?.Cancel();
                 m_transcript = [];
+                turn = m_turn;
             }
 
-            return default;
+            // Closed means stopped: no tool of a turn of this session runs once this returns.
+            if (turn is not null)
+                await turn.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

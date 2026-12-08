@@ -1,5 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
+using OutWit.Shared.Intelligence.Tools.Interfaces;
+using OutWit.Shared.Intelligence.Tools.Model;
 
 namespace OutWit.Shared.Intelligence.Tools
 {

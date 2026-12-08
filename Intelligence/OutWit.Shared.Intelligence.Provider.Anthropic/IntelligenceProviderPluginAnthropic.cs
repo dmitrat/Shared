@@ -1,7 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using OutWit.Common.Plugins.Abstractions;
 using OutWit.Common.Plugins.Abstractions.Attributes;
-using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Provider.Anthropic
 {

@@ -1,7 +1,11 @@
 using System.Text.Json;
+using OutWit.Shared.Intelligence.Agent.Model;
 using OutWit.Shared.Intelligence.Agent.Tests.Fakes;
-using OutWit.Shared.Intelligence.Providers;
+using OutWit.Shared.Intelligence.Providers.Exceptions;
+using OutWit.Shared.Intelligence.Providers.Model;
+using OutWit.Shared.Intelligence.Providers.Utils;
 using OutWit.Shared.Intelligence.Tools;
+using OutWit.Shared.Intelligence.Tools.Model;
 
 namespace OutWit.Shared.Intelligence.Agent.Tests;
 
@@ -12,28 +16,8 @@ namespace OutWit.Shared.Intelligence.Agent.Tests;
 /// every turn ends exactly once and leaves a well-formed history.
 /// </summary>
 [TestFixture]
-public class IntelligenceAgentSessionTests
+public class IntelligenceAgentSessionTests : IntelligenceAgentTestsBase
 {
-    #region Fields
-
-    private IntelligenceToolRegistry m_registry = null!;
-
-    private List<string> m_ran = null!;
-
-    #endregion
-
-    #region Setup
-
-    [SetUp]
-    public void Setup()
-    {
-        m_registry = new IntelligenceToolRegistry();
-        m_ran = [];
-        Register("weather", arguments => $$"""{ "city": "{{arguments.GetProperty("city").GetString()}}", "celsius": 21 }""");
-    }
-
-    #endregion
-
     #region Loop Tests
 
     [Test]
@@ -54,7 +38,7 @@ public class IntelligenceAgentSessionTests
             }));
             Assert.That(events[^1].Text, Is.EqualTo("It is 21 °C in Haifa."));
             Assert.That(events.Select(item => item.Sequence), Is.EqualTo(Enumerable.Range(0, events.Count).Select(index => (long)index)));
-            Assert.That(m_ran, Is.EqualTo(new[] { "weather" }));
+            Assert.That(Ran, Is.EqualTo(new[] { "weather" }));
             var answered = model.Requests[1].Messages[^1].Parts.OfType<IntelligenceToolResultPart>().Single();
             Assert.That((answered.CallId, answered.IsError), Is.EqualTo(("c1", false)));
             Assert.That(session.Transcript.Select(message => message.Role), Is.EqualTo(new[]
@@ -82,7 +66,7 @@ public class IntelligenceAgentSessionTests
     public async Task TheApplicationsStateGoesInAsDataTest()
     {
         var model = new ScriptedProvider().ThenSay("You are on Runs.");
-        await using var session = Open(model, context: [new State("page", "route: runs; selected: none")]);
+        await using var session = Open(model, context: [new FixedState("page", "route: runs; selected: none")]);
 
         var events = await RunAsync(session, "Where am I?");
         var request = model.Requests[0];
@@ -119,7 +103,7 @@ public class IntelligenceAgentSessionTests
 
         var answered = model.Requests[1].Messages[^1].Parts.OfType<IntelligenceToolResultPart>().Single();
         Assert.That(answered.IsError, Is.True);
-        Assert.That(((IntelligenceTextPart)answered.Content[0]).Text, Does.StartWith("NotAvailable: there is no tool 'guess_me' here"));
+        Assert.That(((IntelligenceTextPart)answered.Content[0]).Text, Is.EqualTo("NotAvailable: there is no tool 'guess_me' among those offered"));
         Assert.That(events[^1].Kind, Is.EqualTo(IntelligenceAgentEventKind.TurnCompleted));
     }
 
@@ -155,7 +139,7 @@ public class IntelligenceAgentSessionTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(m_ran, Has.Count.EqualTo(2), "the same call runs twice at most");
+            Assert.That(Ran, Has.Count.EqualTo(2), "the same call runs twice at most");
             Assert.That(events[^1].Kind, Is.EqualTo(IntelligenceAgentEventKind.TurnFailed));
             Assert.That(events[^1].Text, Is.EqualTo("the model repeated its calls without progress"));
             Assert.That(IntelligenceConversationCheck.Problem(Next(session), 10000), Is.Null, "the history is well formed");
@@ -185,7 +169,7 @@ public class IntelligenceAgentSessionTests
 
         var events = await RunAsync(session, "Three cities?");
 
-        Assert.That(m_ran, Has.Count.EqualTo(2));
+        Assert.That(Ran, Has.Count.EqualTo(2));
         Assert.That(events[^1].Text, Is.EqualTo("the turn reached its limit of 2 tool calls"));
         Assert.That(session.Transcript[^1].Parts.OfType<IntelligenceToolResultPart>().Count(), Is.EqualTo(3), "every call is answered");
     }
@@ -198,11 +182,11 @@ public class IntelligenceAgentSessionTests
     public async Task ACallThatNeedsApprovalNeverRunsWithoutABrokerTest()
     {
         var model = new ScriptedProvider().ThenCall("weather", """{"city":"Haifa"}""").ThenSay("I cannot.");
-        await using var session = Open(model, policy: new Approving());
+        await using var session = Open(model, policy: new ApprovingPolicy());
 
         var events = await RunAsync(session, "Weather?");
 
-        Assert.That(m_ran, Is.Empty);
+        Assert.That(Ran, Is.Empty);
         Assert.That(events.Single(item => item.Kind == IntelligenceAgentEventKind.ToolCompleted).Result!.Status, Is.EqualTo(IntelligenceToolStatus.ApprovalRequired));
     }
 
@@ -212,8 +196,8 @@ public class IntelligenceAgentSessionTests
         var approving = new ScriptedProvider().ThenCall("weather", """{"city":"Haifa"}""").ThenSay("21 °C.");
         var declining = new ScriptedProvider().ThenCall("weather", """{"city":"Haifa"}""").ThenSay("Not allowed.");
         var forging = new ScriptedProvider().ThenCall("weather", """{"city":"Haifa"}""").ThenSay("Not allowed.");
-        var broker = new Broker(Broker.Answer.Approve);
-        await using (var session = Open(approving, policy: new Approving(), broker: broker))
+        var broker = new ScriptedBroker(ScriptedBroker.Answer.Approve);
+        await using (var session = Open(approving, policy: new ApprovingPolicy(), broker: broker))
         {
             var events = await RunAsync(session, "Weather?");
             Assert.That(events.Single(item => item.Kind == IntelligenceAgentEventKind.ApprovalResolved).IsApproved, Is.True);
@@ -221,14 +205,14 @@ public class IntelligenceAgentSessionTests
                 "the proposal names the call the events show");
         }
 
-        Assert.That(m_ran, Has.Count.EqualTo(1), "approved, it ran");
+        Assert.That(Ran, Has.Count.EqualTo(1), "approved, it ran");
 
-        await using (var session = Open(declining, policy: new Approving(), broker: new Broker(Broker.Answer.Decline)))
+        await using (var session = Open(declining, policy: new ApprovingPolicy(), broker: new ScriptedBroker(ScriptedBroker.Answer.Decline)))
             await RunAsync(session, "Weather?");
-        await using (var session = Open(forging, policy: new Approving(), broker: new Broker(Broker.Answer.AnotherProposal)))
+        await using (var session = Open(forging, policy: new ApprovingPolicy(), broker: new ScriptedBroker(ScriptedBroker.Answer.AnotherProposal)))
             await RunAsync(session, "Weather?");
 
-        Assert.That(m_ran, Has.Count.EqualTo(1), "declined or approved for another proposal, it did not");
+        Assert.That(Ran, Has.Count.EqualTo(1), "declined or approved for another proposal, it did not");
     }
 
     #endregion
@@ -239,7 +223,7 @@ public class IntelligenceAgentSessionTests
     public async Task ACancelledTurnStartsNoNewCallAndLeavesAWellFormedHistoryTest()
     {
         var started = new TaskCompletionSource();
-        m_registry.Register(new IntelligenceToolContribution(new IntelligenceToolDefinition { Name = "slow" },
+        Registry.Register(new IntelligenceToolContribution(new IntelligenceToolDefinition { Name = "slow" },
             new IntelligenceToolHandlerJson(async (_, ct) =>
             {
                 started.SetResult();
@@ -258,7 +242,7 @@ public class IntelligenceAgentSessionTests
         Assert.Multiple(() =>
         {
             Assert.That(events[^1].Kind, Is.EqualTo(IntelligenceAgentEventKind.TurnCancelled));
-            Assert.That(m_ran, Is.Empty, "the second call never started");
+            Assert.That(Ran, Is.Empty, "the second call never started");
             Assert.That(events.Count(item => item.Kind is IntelligenceAgentEventKind.TurnCompleted or IntelligenceAgentEventKind.TurnCancelled or IntelligenceAgentEventKind.TurnFailed), Is.EqualTo(1));
             Assert.That(IntelligenceConversationCheck.Problem(Next(session), 10000), Is.Null, "the calls are answered as not run");
             Assert.That(session.IsBusy, Is.False);
@@ -308,95 +292,55 @@ public class IntelligenceAgentSessionTests
 
     #endregion
 
-    #region Tools
+    #region Session Tests
 
-    private IIntelligenceAgentSession Open(ScriptedProvider model, IIntelligenceToolPolicy? policy = null, IIntelligenceApprovalBroker? broker = null,
-        IntelligenceAgentBudget? budget = null, IReadOnlyList<IIntelligenceContextProvider>? context = null, bool streamed = true)
+    [Test]
+    public async Task ATurnThatSaysNothingIsRefusedTest()
     {
-        var runtime = new IntelligenceAgentRuntime(m_registry, new IntelligenceToolDispatcher(m_registry, policy));
-        return runtime.OpenSession(new IntelligenceAgentSessionOptions
-        {
-            Provider = model, Instructions = "You operate a weather application.", Budget = budget ?? new IntelligenceAgentBudget(),
-            Approvals = broker, Context = context ?? [], IsStreamed = streamed
-        });
+        var model = new ScriptedProvider().ThenSay("Hm.");
+        await using var session = Open(model);
+
+        Assert.That(async () => await RunAsync(session, "  "), Throws.ArgumentException);
+        Assert.That(session.IsBusy, Is.False);
+        Assert.That(model.Requests, Is.Empty);
     }
 
-    private void Register(string name, Func<JsonElement, string> answer)
+    [Test]
+    public async Task AClosedSessionKeepsNothingOfItsLastTurnTest()
     {
-        m_registry.Register(new IntelligenceToolContribution(
-            new IntelligenceToolDefinition { Owner = "test", Name = name, Description = $"The {name}.", InputSchema = """{ "type": "object", "additionalProperties": true }""" },
-            new IntelligenceToolHandlerJson((arguments, _) =>
+        var started = new TaskCompletionSource();
+        Registry.Register(new IntelligenceToolContribution(new IntelligenceToolDefinition { Name = "slow" },
+            new IntelligenceToolHandlerJson(async (_, ct) =>
             {
-                m_ran.Add(name);
-                using var document = JsonDocument.Parse(answer(arguments));
-                return Task.FromResult(document.RootElement.Clone());
+                started.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+                return JsonSerializer.SerializeToElement(1);
             })));
+        var model = new ScriptedProvider().ThenCall("slow", "{}");
+        var session = Open(model);
+
+        var turn = RunAsync(session, "Go");
+        await started.Task;
+        await session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        var events = await turn.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.That(events[^1].Kind, Is.EqualTo(IntelligenceAgentEventKind.TurnCancelled));
+        Assert.That(session.Transcript, Is.Empty, "the turn that ended with the session left nothing behind");
+        Assert.That(async () => await RunAsync(session, "Again"), Throws.InvalidOperationException);
     }
 
-    private static async Task<List<IntelligenceAgentEvent>> RunAsync(IIntelligenceAgentSession session, string text, CancellationToken cancellationToken = default)
+    [Test]
+    public async Task OptionsChangedAfterOpeningChangeNothingTest()
     {
-        var events = new List<IntelligenceAgentEvent>();
-        await foreach (var item in session.RunTurnAsync(new IntelligenceUserTurn(text), cancellationToken))
-            events.Add(item);
+        var budget = new IntelligenceAgentBudget { MaximumToolCalls = 1 };
+        var model = new ScriptedProvider().ThenCall("weather", """{"city":"Haifa"}""").ThenSay("21 °C.");
+        await using var session = Runtime().OpenSession(new IntelligenceAgentSessionOptions { Provider = model, Budget = budget });
 
-        return events;
-    }
+        budget.MaximumToolCalls = 0;
+        var events = await RunAsync(session, "Weather?");
 
-    private static IntelligenceAgentEventKind[] Kinds(List<IntelligenceAgentEvent> events)
-    {
-        return events.Select(item => item.Kind).ToArray();
-    }
-
-    // The request a next turn would send, to hold the history to the rules.
-    private static IntelligenceConversationRequest Next(IIntelligenceAgentSession session)
-    {
-        return new IntelligenceConversationRequest { Messages = session.Transcript.Append(IntelligenceMessage.User("next")).ToList(), MaximumOutputTokens = 100 };
-    }
-
-    #endregion
-
-    #region Nested
-
-    private sealed class State(string id, string text) : IIntelligenceContextProvider
-    {
-        public string Id { get; } = id;
-
-        public ValueTask<IntelligenceContextSnapshot?> GetContextAsync(string sessionId, CancellationToken cancellationToken)
-        {
-            return new ValueTask<IntelligenceContextSnapshot?>(new IntelligenceContextSnapshot { ProviderId = Id, Revision = 7, Text = text });
-        }
-    }
-
-    // Wants approval for every call, and allows the one that carries it.
-    private sealed class Approving : IIntelligenceToolPolicy
-    {
-        public ValueTask<IntelligenceToolDecision> DecideAsync(IntelligenceToolCatalogEntry tool, IntelligenceToolInvocation invocation, CancellationToken cancellationToken)
-        {
-            return new ValueTask<IntelligenceToolDecision>(invocation.Approval is null ? IntelligenceToolDecision.RequireApproval("a person decides") : IntelligenceToolDecision.ALLOW);
-        }
-    }
-
-    private sealed class Broker(Broker.Answer answer) : IIntelligenceApprovalBroker
-    {
-        public enum Answer
-        {
-            Approve,
-            Decline,
-            AnotherProposal
-        }
-
-        public List<IntelligenceApprovalRequest> Asked { get; } = [];
-
-        public ValueTask<IntelligenceToolApproval?> AskAsync(IntelligenceApprovalRequest request, CancellationToken cancellationToken)
-        {
-            Asked.Add(request);
-            return new ValueTask<IntelligenceToolApproval?>(answer switch
-            {
-                Answer.Approve => new IntelligenceToolApproval { ProposalId = request.ProposalId, ApprovedBy = "tester", ApprovedAtUtc = DateTime.UtcNow },
-                Answer.AnotherProposal => new IntelligenceToolApproval { ProposalId = "another", ApprovedBy = "tester", ApprovedAtUtc = DateTime.UtcNow },
-                _ => null
-            });
-        }
+        Assert.That(Ran, Is.EqualTo(new[] { "weather" }));
+        Assert.That(events[^1].Kind, Is.EqualTo(IntelligenceAgentEventKind.TurnCompleted));
     }
 
     #endregion

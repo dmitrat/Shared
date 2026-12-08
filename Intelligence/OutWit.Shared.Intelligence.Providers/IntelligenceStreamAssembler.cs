@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using OutWit.Shared.Intelligence.Providers.Model;
+using OutWit.Shared.Intelligence.Providers.Utils;
 
 namespace OutWit.Shared.Intelligence.Providers
 {
@@ -107,6 +109,17 @@ namespace OutWit.Shared.Intelligence.Providers
         }
 
         /// <summary>
+        /// The text being gathered ends here: what comes next, text included, starts a part of its own. A provider marks
+        /// where something it keeps apart from the parts (a thinking block) stood.
+        /// </summary>
+        /// <returns>How many parts came before.</returns>
+        public int Break()
+        {
+            m_text = null;
+            return m_order.Count;
+        }
+
+        /// <summary>
         /// A tool call's arguments ended.
         /// </summary>
         /// <param name="callId">The call.</param>
@@ -116,9 +129,7 @@ namespace OutWit.Shared.Intelligence.Providers
             if (!m_calls.TryGetValue(callId, out var call) || call.IsEnded)
                 return null;
 
-            call.IsEnded = true;
-            var arguments = call.Arguments.Length == 0 ? "{}" : call.Arguments.ToString();
-            call.IsWhole = IntelligenceConversationCheck.IsWholeArguments(arguments);
+            var arguments = End(call);
             return call.IsWhole ? Event(IntelligenceStreamEventKind.ToolCallCompleted, text: arguments, callId: callId, toolName: call.Name) : null;
         }
 
@@ -154,7 +165,8 @@ namespace OutWit.Shared.Intelligence.Providers
         }
 
         /// <summary>
-        /// The answer ended: the response it makes.
+        /// The answer ended: the response it makes. A call not yet ended is ended without an event of its own; a reader
+        /// that wants their completions calls <see cref="EndCalls"/> first.
         /// </summary>
         /// <param name="stop">Why the model stopped, as the service said it.</param>
         /// <param name="modelId">The model that answered.</param>
@@ -167,8 +179,8 @@ namespace OutWit.Shared.Intelligence.Providers
             End();
 
             // A call never ended is ended now; one not whole is left out, and the answer is incomplete.
-            foreach (var call in m_calls.Values.Where(call => !call.IsEnded).ToList())
-                CallEnded(call.Id);
+            foreach (var call in m_calls.Values.Where(call => !call.IsEnded))
+                End(call);
 
             var isBroken = m_calls.Values.Any(call => !call.IsWhole);
             var parts = new List<IntelligencePart>();
@@ -200,6 +212,15 @@ namespace OutWit.Shared.Intelligence.Providers
         {
             End();
             return Event(IntelligenceStreamEventKind.Failed, error: error);
+        }
+
+        // A call's arguments ended: whether they are whole, and what they are.
+        private static string End(Call call)
+        {
+            call.IsEnded = true;
+            var arguments = call.Arguments.Length == 0 ? "{}" : call.Arguments.ToString();
+            call.IsWhole = IntelligenceConversationCheck.IsWholeArguments(arguments);
+            return arguments;
         }
 
         private void End()
