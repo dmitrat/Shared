@@ -60,3 +60,10 @@ line longer than 4 MB is refused while it is read, and a body that breaks off af
 
 The provider, its factory and its plugin stay in this package's root namespace; the contract's types moved by kind
 (`OutWit.Shared.Intelligence.Providers.Interfaces`, `.Model`, `.Exceptions`, `.Utils`).
+
+## 3.1.0
+
+A streamed refusal (`delta.refusal`) ends the answer as `Refused`, as a whole answer's does, whatever else came with it.
+A call's name that comes in a later fragment than its id is taken. Two calls of one answer that a server gave the same
+id never merge: the second gets an id of its own. The stream's bound counts the bytes that came over the wire, not the
+characters. A `Retry-After` said as a date is honoured as one said in seconds, within the same 30 seconds.

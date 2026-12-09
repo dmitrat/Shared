@@ -109,6 +109,21 @@ namespace OutWit.Shared.Intelligence.Providers
         }
 
         /// <summary>
+        /// The name of a call that began without one: some servers send it in a later fragment than the call's id.
+        /// </summary>
+        /// <param name="callId">The call.</param>
+        /// <param name="name">Its name.</param>
+        /// <returns>Whether the call took the name: one begun, not ended and without a name yet.</returns>
+        public bool CallNamed(string callId, string name)
+        {
+            if (string.IsNullOrEmpty(name) || !m_calls.TryGetValue(callId, out var call) || call.IsEnded || call.Name.Length > 0)
+                return false;
+
+            call.Name = name;
+            return true;
+        }
+
+        /// <summary>
         /// The text being gathered ends here: what comes next, text included, starts a part of its own. A provider marks
         /// where something it keeps apart from the parts (a thinking block) stood.
         /// </summary>
@@ -258,7 +273,7 @@ namespace OutWit.Shared.Intelligence.Providers
         {
             public string Id { get; } = id;
 
-            public string Name { get; } = name;
+            public string Name { get; set; } = name;
 
             public StringBuilder Arguments { get; } = new();
 

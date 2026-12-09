@@ -147,6 +147,19 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
         #region Retry Tests
 
         [Test]
+        public async Task ARetryAfterSaidAsADateIsHonouredTest()
+        {
+            var server = new ChatServerFixture()
+                .ThenRetryAt(HttpStatusCode.TooManyRequests, "throttled", DateTimeOffset.UtcNow.AddSeconds(20))
+                .Then(HttpStatusCode.OK, ChatServerFixture.Answer());
+            var delays = new List<TimeSpan>();
+
+            await Provider(server, LOCAL, KEY, retries: 2, delays: delays).SendAsync(Request());
+
+            Assert.That(delays.Single(), Is.InRange(TimeSpan.FromSeconds(10), IntelligenceProviderOpenAI.MAXIMUM_RETRY_AFTER), "the date's wait, not the provider's own backoff");
+        }
+
+        [Test]
         public async Task ThrottledAndOverloadedRequestsAreRetriedHonouringRetryAfterTest()
         {
             var server = new ChatServerFixture()

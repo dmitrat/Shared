@@ -46,9 +46,12 @@ namespace OutWit.Shared.Intelligence.Tools.Schema
         public const int MAXIMUM_DEPTH = 32;
 
         /// <summary>
-        /// The most characters a call's arguments may take, written as JSON.
+        /// The most characters a call's arguments, or a tool's declared answer, may take, written as JSON.
         /// </summary>
         public const int MAXIMUM_LENGTH = 1_000_000;
+
+        // The arguments of a call that sends none.
+        private static readonly JsonElement NO_ARGUMENTS = JsonDocument.Parse("{}").RootElement.Clone();
 
         #endregion
 
@@ -110,12 +113,13 @@ namespace OutWit.Shared.Intelligence.Tools.Schema
         /// <summary>
         /// Why a call's arguments are not what the tool takes.
         /// </summary>
-        /// <param name="arguments">The arguments of the call; undefined or null is a call without arguments.</param>
+        /// <param name="arguments">The arguments of the call; undefined or null is a call without arguments, an empty object.</param>
         /// <returns>The first problem, in words; null when the tool takes them.</returns>
         public string? WhyNot(JsonElement arguments)
         {
+            // No arguments is an empty object, held to all the schema says of the whole.
             if (arguments.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-                return m_root.Required.FirstOrDefault() is { } required ? $"the argument '{required}' is required" : null;
+                return WhyNot(NO_ARGUMENTS);
 
             if (arguments.ValueKind != JsonValueKind.Object)
                 return $"the arguments are {IntelligenceToolJson.Named(IntelligenceToolJson.KindOf(arguments))}; a tool takes an object of named arguments";
@@ -147,6 +151,9 @@ namespace OutWit.Shared.Intelligence.Tools.Schema
         /// <returns>The first problem, in words; null when the answer is as declared.</returns>
         public string? WhyNotAnswer(JsonElement answer)
         {
+            if (answer.GetRawText().Length > MAXIMUM_LENGTH)
+                return $"the answer is longer than {MAXIMUM_LENGTH:N0} characters";
+
             return WhyNotShape(answer, false) ?? WhyNotValue(m_root, answer, "", 1, false);
         }
 
@@ -157,7 +164,8 @@ namespace OutWit.Shared.Intelligence.Tools.Schema
             {
                 var at = Join(path, member.Name);
 
-                // A member sent as null is a member not sent.
+                // A member sent as null is a member not sent, declared or not: the dispatcher gives the tool none of them,
+                // so the tool runs with exactly what was checked.
                 if (member.Value.ValueKind == JsonValueKind.Null)
                     continue;
 

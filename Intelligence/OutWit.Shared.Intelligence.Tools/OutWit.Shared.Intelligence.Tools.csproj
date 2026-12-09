@@ -4,7 +4,7 @@
 		<TargetFrameworks>net11.0;net10.0;net9.0;net8.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 
-		<Version>3.0.0</Version>
+		<Version>3.1.0</Version>
 
 		<Description>Application tools for language models and agents, independent of any model vendor, protocol or UI: a tool is defined once (name, description, canonical JSON input schema, declared effect, data class, execution affinity, replay semantics) and contributed to a registry by the module that owns it. Every call, whether from an embedded agent, an MCP server or a test, goes through one dispatcher: the arguments are held to the schema (a documented subset, enforced whole), a host policy allows, denies or asks for approval, the handler runs with cancellation and ordered progress, and the outcome is a typed result (succeeded, refused, invalid arguments, not available, approval required, cancelled, failed, outcome unknown) that carries no exception text unless the host chooses to.</Description>
 		<PackageTags>OutWit;Shared;Intelligence;LLM;AI;Agents;Tools;MCP;JSON-Schema</PackageTags>

@@ -33,12 +33,17 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         // The same call, its steps said to another listener: the dispatcher's gate.
         internal IntelligenceToolInvocation Reporting(IProgress<IntelligenceToolStep> progress)
         {
-            return Copy(progress);
+            return Copy(Arguments, progress);
         }
 
-        private IntelligenceToolInvocation Copy(IProgress<IntelligenceToolStep>? progress)
+        internal IntelligenceToolInvocation Taking(JsonElement arguments)
         {
-            return new IntelligenceToolInvocation(Name, Arguments)
+            return Copy(arguments, Progress);
+        }
+
+        private IntelligenceToolInvocation Copy(JsonElement arguments, IProgress<IntelligenceToolStep>? progress)
+        {
+            return new IntelligenceToolInvocation(Name, arguments)
             {
                 CallId = CallId, InvocationId = InvocationId, Origin = Origin, SessionId = SessionId, Principal = Principal, Approval = Approval?.Clone(),
                 Progress = progress
@@ -63,7 +68,7 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         /// <inheritdoc />
         public override IntelligenceToolInvocation Clone()
         {
-            return Copy(Progress);
+            return Copy(Arguments, Progress);
         }
 
         #endregion

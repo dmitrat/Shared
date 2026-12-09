@@ -56,8 +56,8 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         public int MaximumToolResultCharacters { get; set; } = 20000;
 
         /// <summary>
-        /// The most characters of the application's state that go to the model in a turn. Only the latest state stays in
-        /// the history: what an earlier turn was told of it is taken out when a new turn begins.
+        /// The most characters of the application's state that go to the model in a turn. The state goes with the turn's
+        /// own words in that turn's requests and is never kept in the history.
         /// </summary>
         public int MaximumContextCharacters { get; set; } = 8000;
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using OutWit.Shared.Intelligence.Tools.Exceptions;
 using OutWit.Shared.Intelligence.Tools.Interfaces;
 using OutWit.Shared.Intelligence.Tools.Model;
+using OutWit.Shared.Intelligence.Tools.Schema;
 
 namespace OutWit.Shared.Intelligence.Tools.Tests;
 
@@ -298,6 +299,86 @@ public class IntelligenceToolDispatcherTests
 
     #endregion
 
+    #region Checked Arguments Tests
+
+    [Test]
+    public async Task TheToolRunsWithTheArgumentsAsCheckedTest()
+    {
+        Register("run", RUN_SCHEMA, _ => Ok());
+
+        var result = await Dispatcher().InvokeAsync(Call("run", """{ "spec": "a.json", "waitSeconds": null, "extra": null }"""), CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(IntelligenceToolStatus.Succeeded));
+        Assert.That(m_ran[0].GetRawText(), Is.EqualTo("""{"spec":"a.json"}"""), "a member sent as null never reaches the tool");
+    }
+
+    [Test]
+    public async Task NoArgumentsAreAnEmptyObjectToTheToolTest()
+    {
+        Register("ping", "{ \"type\": \"object\" }", _ => Ok());
+
+        var result = await Dispatcher().InvokeAsync(new IntelligenceToolInvocation("ping", default) { Origin = "test" }, CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(IntelligenceToolStatus.Succeeded));
+        Assert.That(m_ran[0].ValueKind, Is.EqualTo(JsonValueKind.Object));
+    }
+
+    [Test]
+    public async Task NoArgumentsAreHeldToWhatTheSchemaSaysOfTheWholeTest()
+    {
+        Register("mode", """{ "type": "object", "enum": [ { "mode": "fast" } ] }""", _ => Ok());
+
+        var result = await Dispatcher().InvokeAsync(new IntelligenceToolInvocation("mode", default) { Origin = "test" }, CancellationToken.None);
+
+        Assert.That((result.Status, result.Message), Is.EqualTo((IntelligenceToolStatus.InvalidArguments, "the arguments are none of the objects the tool takes")));
+        Assert.That(m_ran, Is.Empty);
+    }
+
+    [Test]
+    public async Task ThePolicyDecidesOnTheArgumentsAsCheckedTest()
+    {
+        Register("run", RUN_SCHEMA, _ => Ok());
+        var policy = new RecordingPolicy();
+
+        await Dispatcher(policy).InvokeAsync(Call("run", """{ "spec": "a.json", "waitSeconds": null }"""), CancellationToken.None);
+
+        Assert.That(policy.Arguments.Single().GetRawText(), Is.EqualTo("""{"spec":"a.json"}"""));
+    }
+
+    #endregion
+
+    #region Declared Answer Tests
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnAnswerWithMoreThanItsDeclaredValueIsAFailureTest(bool isSecondJson)
+    {
+        var extra = isSecondJson ? (IntelligenceToolPart)new IntelligenceToolJsonPart(JsonSerializer.SerializeToElement(new { count = "many" })) : new IntelligenceToolTextPart("and more");
+        var result = new IntelligenceToolResult { Status = IntelligenceToolStatus.Succeeded, Parts = [new IntelligenceToolJsonPart(JsonSerializer.SerializeToElement(new { count = 3 })), extra] };
+        m_registry.Register(new IntelligenceToolContribution(
+            new IntelligenceToolDefinition { Owner = "test", Name = "count", OutputSchema = """{ "type": "object", "properties": { "count": { "type": "integer" } } }""" },
+            new Answering(result)));
+
+        var answered = await Dispatcher().InvokeAsync(Call("count", "{ }"), CancellationToken.None);
+
+        Assert.That((answered.Status, answered.Code), Is.EqualTo((IntelligenceToolStatus.Failed, IntelligenceToolDispatcher.INVALID_ANSWER)));
+        Assert.That(answered.Message, Does.EndWith("the answer has 2 parts; the tool declares one JSON value"));
+    }
+
+    [Test]
+    public async Task ADeclaredAnswerTooLongIsAFailureTest()
+    {
+        Register("say", "{ \"type\": \"object\" }", _ => JsonSerializer.SerializeToElement(new string('a', IntelligenceToolSchema.MAXIMUM_LENGTH)),
+            output: """{ "type": "string" }""");
+
+        var result = await Dispatcher().InvokeAsync(Call("say", "{ }"), CancellationToken.None);
+
+        Assert.That((result.Status, result.Code), Is.EqualTo((IntelligenceToolStatus.Failed, IntelligenceToolDispatcher.INVALID_ANSWER)));
+        Assert.That(result.Message, Does.EndWith($"the answer is longer than {IntelligenceToolSchema.MAXIMUM_LENGTH:N0} characters"));
+    }
+
+    #endregion
+
     #region Tools
 
     private IntelligenceToolDispatcher Dispatcher(IIntelligenceToolPolicy? policy = null, ILogger? logger = null)
@@ -339,6 +420,17 @@ public class IntelligenceToolDispatcherTests
         {
             Asked.Add(tool);
             return new ValueTask<IntelligenceToolDecision>(decision);
+        }
+    }
+
+    private sealed class RecordingPolicy : IIntelligenceToolPolicy
+    {
+        public List<JsonElement> Arguments { get; } = [];
+
+        public ValueTask<IntelligenceToolDecision> DecideAsync(IntelligenceToolCatalogEntry tool, IntelligenceToolInvocation invocation, CancellationToken cancellationToken)
+        {
+            Arguments.Add(invocation.Arguments.Clone());
+            return new ValueTask<IntelligenceToolDecision>(IntelligenceToolDecision.ALLOW);
         }
     }
 

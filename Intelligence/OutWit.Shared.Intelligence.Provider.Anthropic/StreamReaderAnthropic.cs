@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -19,9 +20,13 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         private readonly IntelligenceStreamAssembler m_assembler;
 
-        // The blocks of the answer by their index: a tool use's id, or a thinking block being gathered.
+        // The blocks of the answer by their index: a tool use's id and the input it began with, or a thinking block being
+        // gathered (its text and signature as they come, put into the block when it ends).
         private readonly Dictionary<int, string> m_uses = new();
+        private readonly Dictionary<int, string> m_inputs = new();
+        private readonly HashSet<int> m_streamedInputs = [];
         private readonly Dictionary<int, JsonObject> m_thinking = new();
+        private readonly Dictionary<(int Index, string Member), StringBuilder> m_fragments = new();
         private readonly Dictionary<int, int> m_places = new();
         private readonly JsonArray m_kept = [];
 
@@ -68,11 +73,22 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     break;
 
                 case "content_block_stop":
-                    if (m_uses.TryGetValue(index, out var id) && m_assembler.CallEnded(id) is { } completed)
-                        events.Add(completed);
+                    if (m_uses.TryGetValue(index, out var id))
+                    {
+                        // A tool use whose input came whole at its start, with no fragment after, has that input.
+                        if (!m_streamedInputs.Contains(index) && m_inputs.Remove(index, out var input))
+                            Add(events, m_assembler.Arguments(id, input));
+
+                        if (m_assembler.CallEnded(id) is { } completed)
+                            events.Add(completed);
+                    }
 
                     if (m_thinking.Remove(index, out var thinking) && m_places.Remove(index, out var place))
+                    {
+                        Gathered(index, "thinking", thinking);
+                        Gathered(index, "signature", thinking);
                         m_kept.Add(ConversationWireAnthropic.Kept(place, thinking));
+                    }
                     break;
 
                 case "message_delta":
@@ -110,8 +126,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     break;
 
                 case "tool_use":
-                    var id = ConversationWireAnthropic.String(block, "id") ?? $"toolu_{index}";
+                    // An id another block of the answer has is replaced: two calls never merge.
+                    var id = ConversationWireAnthropic.String(block, "id") is { Length: > 0 } given && !m_uses.ContainsValue(given) ? given : $"toolu_{index}_{Guid.NewGuid():N}";
                     m_uses[index] = id;
+                    if (block.TryGetProperty("input", out var input) && input.ValueKind == JsonValueKind.Object && input.EnumerateObject().Any())
+                        m_inputs[index] = input.GetRawText();
+
                     Add(events, m_assembler.CallStarted(id, ConversationWireAnthropic.String(block, "name") ?? string.Empty));
                     break;
 
@@ -137,7 +157,10 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
                 case "input_json_delta":
                     if (m_uses.TryGetValue(index, out var id))
+                    {
+                        m_streamedInputs.Add(index);
                         Add(events, m_assembler.Arguments(id, ConversationWireAnthropic.String(delta, "partial_json")));
+                    }
                     break;
 
                 case "thinking_delta":
@@ -150,14 +173,25 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             }
         }
 
-        // A thinking block is given back whole: its text and its signature, gathered from their fragments.
+        // A thinking block is given back whole: its text and its signature, gathered from their fragments, each once.
         private void Append(int index, string member, string? fragment)
         {
             if (fragment is null || !m_thinking.TryGetValue(index, out var block))
                 return;
 
-            var text = new StringBuilder(block[member]?.GetValue<string>() ?? string.Empty).Append(fragment);
-            block[member] = text.ToString();
+            if (!m_fragments.TryGetValue((index, member), out var text))
+            {
+                text = new StringBuilder(block[member]?.GetValue<string>() ?? string.Empty);
+                m_fragments[(index, member)] = text;
+            }
+
+            text.Append(fragment);
+        }
+
+        private void Gathered(int index, string member, JsonObject block)
+        {
+            if (m_fragments.Remove((index, member), out var text))
+                block[member] = text.ToString();
         }
 
         private static IntelligenceUsage? Usage(JsonElement holder)

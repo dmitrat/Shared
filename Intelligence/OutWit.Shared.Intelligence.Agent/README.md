@@ -19,18 +19,26 @@ state as its context providers tell it, and the host's policy.
    theirs: the turn's clock stands while they do.
 4. Their answers go back, cut to the budget, and the model is asked again, until it answers.
 
-A turn ends with exactly one `TurnCompleted`, `TurnCancelled` or `TurnFailed`, saying why; every call the model
-proposed ends with a `ToolCompleted`, run or not. Budgets (`IntelligenceAgentBudget`): model requests (8), tool calls
-(16), runs of one call with the same arguments (2), time (120 s; zero, negative or longer than about 49 days is no
-limit), output tokens per request, characters of a tool's answer and of the state. A round of nothing but repeated
-calls ends the turn, and so does an empty answer. Cancellation starts no new call. One turn runs at a time; a turn
-that says nothing (no text, no image) is refused.
+A turn ends with exactly one `TurnCompleted`, `TurnCancelled` or `TurnFailed`, saying why, and it is the last event:
+every call the model proposed has ended with a `ToolCompleted` before it, run or not (a call cut while it ran as
+`OutcomeUnknown`, one cut before it ran, or while a person decided, as `Cancelled`). Budgets
+(`IntelligenceAgentBudget`): model requests (8), tool calls (16), runs of one call with the same arguments (2; the
+order of its members and a member sent as `null` make no other call), time (120 s; zero, negative or longer than about
+49 days is no limit), output tokens per request, characters of a tool's answer and of the state. A budget that cannot
+hold (no model request, a negative count) is refused when the session opens. A round of nothing but repeated calls
+ends the turn, and so does an empty answer. Cancellation starts no new call. One turn runs at a time; a turn that says
+nothing (no text, no image) is refused.
 
 The history a turn leaves is always well formed: a call that ran says what it gave, a call cut while it ran says its
 effect is not known, a call never started is answered as not run, and a call id a server used twice is made unique.
-A turn the model never answered leaves nothing. Only the latest state of the application stays in the history. A
-session keeps its own copy of its options and its history in memory only; closing it cancels the running turn, waits
-for it to stop and keeps nothing of it.
+A turn the model never answered leaves the history exactly as it was. The history holds no state of the application:
+the state goes with the turn's own words in that turn's requests, and only there. A session keeps its own copy of its
+options and its history in memory only.
+
+A cancelled turn stops waiting for the call it was running, but the call goes on until its tool returns, whether the
+tool heeds the cancellation or not: the session's next call waits for it, so the tools of one session never run side
+by side. Closing the session cancels the running turn and returns only once no call of it runs, so a tool that does
+not heed cancellation holds the close.
 
 ```csharp
 using OutWit.Shared.Intelligence.Agent;
@@ -50,3 +58,13 @@ await foreach (var item in session.RunTurnAsync(new IntelligenceUserTurn("Show m
 As in OutWit.Common: `OutWit.Shared.Intelligence.Agent` holds the runtime; `.Interfaces` the session, the runtime, the
 approval broker and the context provider; `.Model` the options, the budget, a person's turn, the events and the
 approval request.
+
+## 3.1.0
+
+What an outside review of 3.0.0 found in the code, fixed: a tool that does not heed cancellation no longer outlives a
+closed session or overlaps the next call; a session closed just as a turn starts finds and waits for it; every proposed
+call ends in an event before the terminal one, and a cancel while a person decides no longer says the call's effect is
+not known; the application's state is no longer told apart by the text it begins with (words of a person that begin so
+stay theirs) and is no longer kept in the history; a turn the model never answered leaves the history exactly as it
+was; repeated calls are counted whatever the order of their members; a budget that cannot hold is refused at
+`OpenSession`.

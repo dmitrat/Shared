@@ -182,13 +182,19 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
         }
 
+        // The service's wait, said as seconds or as a date, within the longest the provider waits; one already past is
+        // the provider's own backoff.
         private static TimeSpan? RetryAfter(HttpResponseMessage response)
         {
-            var delta = response.Headers.RetryAfter?.Delta;
-            if (delta is null || delta.Value < TimeSpan.Zero)
+            var header = response.Headers.RetryAfter;
+            var wait = header?.Delta ?? (header?.Date is { } date ? date - DateTimeOffset.UtcNow : null);
+            if (wait is null)
                 return null;
 
-            return delta.Value > IntelligenceProviderOpenAI.MAXIMUM_RETRY_AFTER ? IntelligenceProviderOpenAI.MAXIMUM_RETRY_AFTER : delta.Value;
+            if (wait.Value < TimeSpan.Zero)
+                return null;
+
+            return wait.Value > IntelligenceProviderOpenAI.MAXIMUM_RETRY_AFTER ? IntelligenceProviderOpenAI.MAXIMUM_RETRY_AFTER : wait.Value;
         }
 
         private static TimeSpan Backoff(int attempt)

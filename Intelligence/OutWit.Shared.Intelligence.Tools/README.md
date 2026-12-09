@@ -47,14 +47,16 @@ Unlike JSON Schema's ECMA-262, a `pattern` is a .NET regular expression (culture
 keep to the syntax both share.
 
 Two rules differ from JSON Schema's defaults, on purpose:
-- an argument sent as `null` is an argument not sent;
+- an argument sent as `null` is an argument not sent, and the policy and the tool never see it: the dispatcher gives
+  them the arguments as checked (no member sent as `null`, at any depth; no arguments at all is an empty object, held to
+  what the schema says of the whole);
 - a tool takes no argument its schema does not name, unless `additionalProperties` says otherwise. An object member
   whose schema names no `properties` and says nothing of `additionalProperties` is free-form; one that says
   `"additionalProperties": false` takes no members at all.
 
 A call's arguments are refused as well when they are longer than 1,000,000 characters, nest deeper than 32 levels, or
-give one member twice anywhere, however free-form its place. A declared answer is held to the same bounds, and must be
-JSON.
+give one member twice anywhere, however free-form its place. A declared answer is held to the same bounds, and is that
+one JSON value and nothing more: a second JSON part or a text beside it is an answer otherwise than declared.
 
 ## A tool and a call
 

@@ -12,7 +12,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests.Fixtures
     {
         #region Fields
 
-        private readonly List<(HttpStatusCode, string, int?, bool)> m_script = [];
+        private readonly List<(HttpStatusCode, string, int?, bool, DateTimeOffset?)> m_script = [];
 
         #endregion
 
@@ -33,13 +33,19 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests.Fixtures
 
         public ChatServerFixture Then(HttpStatusCode status, string body, int? retryAfterSeconds = null)
         {
-            m_script.Add((status, body, retryAfterSeconds, false));
+            m_script.Add((status, body, retryAfterSeconds, false, null));
+            return this;
+        }
+
+        public ChatServerFixture ThenRetryAt(HttpStatusCode status, string body, DateTimeOffset retryAt)
+        {
+            m_script.Add((status, body, null, false, retryAt));
             return this;
         }
 
         public ChatServerFixture ThenDrop()
         {
-            m_script.Add((HttpStatusCode.OK, string.Empty, null, true));
+            m_script.Add((HttpStatusCode.OK, string.Empty, null, true, null));
             return this;
         }
 
@@ -52,16 +58,18 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests.Fixtures
             Authorization = request.Headers.Authorization is { } authorization ? authorization.Scheme + " " + authorization.Parameter : null;
             if (Hang)
                 await Task.Delay(Timeout.Infinite, cancellationToken);
-            var entry = m_script.Count == 0 ? (HttpStatusCode.OK, Answer(), (int?)null, false) : m_script.Count > 1 ? Take() : m_script[0];
+            var entry = m_script.Count == 0 ? (HttpStatusCode.OK, Answer(), (int?)null, false, (DateTimeOffset?)null) : m_script.Count > 1 ? Take() : m_script[0];
             if (entry.Item4)
                 throw new HttpRequestException("connection dropped");
             var response = new HttpResponseMessage(entry.Item1) { Content = new StringContent(entry.Item2, Encoding.UTF8, "application/json") };
             if (entry.Item3 is { } seconds)
                 response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
+            if (entry.Item5 is { } at)
+                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(at);
             return response;
         }
 
-        private (HttpStatusCode, string, int?, bool) Take()
+        private (HttpStatusCode, string, int?, bool, DateTimeOffset?) Take()
         {
             var entry = m_script[0];
             m_script.RemoveAt(0);
