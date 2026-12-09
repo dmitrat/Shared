@@ -53,3 +53,9 @@ no forced choice of a tool: `Required` or `Specific` is refused before anything 
 
 The provider, its factory and its plugin stay in this package's root namespace; the contract's types moved by kind
 (`OutWit.Shared.Intelligence.Providers.Interfaces`, `.Model`, `.Exceptions`, `.Utils`).
+
+## 3.1.0
+
+Two tool uses of one answer that came with the same id never merge: the second gets an id of its own. A tool use whose
+input came whole in its `content_block_start`, with no fragment after it, has that input. A thinking block's text and
+signature are gathered once, at the block's end, not rebuilt with every fragment.

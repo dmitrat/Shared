@@ -16,7 +16,8 @@ namespace OutWit.Shared.Intelligence.Agent
     /// <summary>
     /// A session: its history and its one running turn. A turn runs on its own and tells its events through a channel,
     /// so a tool's progress, said from wherever the tool runs, arrives in order with the rest; the history it leaves
-    /// becomes the session's when the turn ends.
+    /// becomes the session's when the turn ends. The tool calls its turns started are followed until they return: the
+    /// next call waits for them, and closing the session returns only once none runs.
     /// </summary>
     internal sealed class IntelligenceAgentSession : IIntelligenceAgentSession
     {
@@ -31,6 +32,8 @@ namespace OutWit.Shared.Intelligence.Agent
         private readonly ILogger? m_logger;
 
         private readonly object m_lock = new();
+
+        private readonly IntelligenceAgentOperations m_operations = new();
 
         private List<IntelligenceMessage> m_transcript = [];
 
@@ -54,6 +57,23 @@ namespace OutWit.Shared.Intelligence.Agent
 
         #endregion
 
+        #region Tools
+
+        // A turn's source is let go when its turn ends, which may be just as someone cancels it: then there is nothing left
+        // to cancel.
+        private static void CancelQuietly(CancellationTokenSource? running)
+        {
+            try
+            {
+                running?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        #endregion
+
         #region IIntelligenceAgentSession
 
         /// <inheritdoc />
@@ -63,8 +83,10 @@ namespace OutWit.Shared.Intelligence.Agent
             if (string.IsNullOrWhiteSpace(turn.Text) && turn.Images.Count == 0)
                 throw new ArgumentException("a turn says something: text or an image", nameof(turn));
 
+            // The turn is started and made known in one step: a close that comes at any moment finds it and waits for it.
             CancellationTokenSource running;
-            List<IntelligenceMessage> history;
+            Task<List<IntelligenceMessage>?> task;
+            var events = Channel.CreateUnbounded<IntelligenceAgentEvent>(new UnboundedChannelOptions { SingleReader = true });
             lock (m_lock)
             {
                 if (m_isClosed)
@@ -74,18 +96,16 @@ namespace OutWit.Shared.Intelligence.Agent
                     throw new InvalidOperationException("a turn is already running in this session");
 
                 running = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var history = m_transcript.Select(message => message.Clone()).ToList();
+                var work = new IntelligenceAgentTurn(m_options, m_registry, m_dispatcher, m_operations, m_logger, Id, history, turn, events.Writer);
+                var token = running.Token;
+                task = Task.Run(() => work.RunAsync(token, cancellationToken), CancellationToken.None);
                 m_running = running;
-                history = m_transcript.Select(message => message.Clone()).ToList();
+                m_turn = task;
             }
-
-            var events = Channel.CreateUnbounded<IntelligenceAgentEvent>(new UnboundedChannelOptions { SingleReader = true });
-            var work = new IntelligenceAgentTurn(m_options, m_registry, m_dispatcher, m_logger, Id, history, turn, events.Writer);
-            var task = Task.Run(() => work.RunAsync(running.Token, cancellationToken), CancellationToken.None);
 
             // Whatever becomes of the turn, its reader is let go.
             _ = task.ContinueWith(_ => events.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            lock (m_lock)
-                m_turn = task;
 
             try
             {
@@ -95,8 +115,9 @@ namespace OutWit.Shared.Intelligence.Agent
             finally
             {
                 // A reader that stopped early cancels the turn: nothing runs that no one follows. A closed session keeps
-                // nothing of it, and a turn that broke leaves the transcript as it was; either way the session is free.
-                running.Cancel();
+                // nothing of it, and a turn that broke or that the model never answered leaves the transcript as it was;
+                // either way the session is free.
+                CancelQuietly(running);
                 List<IntelligenceMessage>? left = null;
                 try
                 {
@@ -125,25 +146,35 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <inheritdoc />
         public void Cancel()
         {
+            // Cancelled outside the lock: what a cancellation runs at once never waits on the session.
+            CancellationTokenSource? running;
             lock (m_lock)
-                m_running?.Cancel();
+                running = m_running;
+
+            CancelQuietly(running);
         }
 
         /// <inheritdoc />
         public async ValueTask DisposeAsync()
         {
             Task? turn;
+            CancellationTokenSource? running;
             lock (m_lock)
             {
                 m_isClosed = true;
-                m_running?.Cancel();
                 m_transcript = [];
+                running = m_running;
                 turn = m_turn;
             }
 
-            // Closed means stopped: no tool of a turn of this session runs once this returns.
+            CancelQuietly(running);
+
+            // Closed means stopped: no tool of a turn of this session runs once this returns, the ones that do not heed
+            // the cancellation included.
             if (turn is not null)
                 await turn.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).ConfigureAwait(false);
+
+            await m_operations.SettledAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
         /// <inheritdoc />

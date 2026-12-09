@@ -25,6 +25,9 @@ The types live by kind, as in OutWit.Common: `OutWit.Shared.Intelligence.Provide
 messages and their parts, capabilities, usage, stream events); `.Exceptions` the three failures; `.Utils` the
 conversation check and the model id rule.
 
+Every public type and the namespace it lives in, for a consumer moving from an earlier version:
+[MIGRATION.md](https://github.com/dmitrat/Shared/blob/main/Intelligence/MIGRATION.md).
+
 ## Why a factory per connection
 
 Email and storage hosts pick one provider by configuration and the provider reads its own key. A model host differs:
@@ -67,7 +70,7 @@ var answer = await provider.SendAsync(new IntelligenceRequest
 | `IntelligenceConversationResponse` | the model's message, why it stopped (`ToolCalls` is not a final answer), the model, the tokens (`IntelligenceUsage`: a count not given is null; `InputTokens` counts every input token, those read from or written to the service's cache included, the same for every provider, and `CachedInputTokens` is the part of them read from the cache) |
 | `IntelligenceCapabilities` | each capability `Supported`, `Unsupported` or `Unknown`, and where that is known from; a vendor's or a model's name proves nothing |
 | `IntelligenceConversationCheck` | the rules every provider holds a request to before sending it: the conversation begins with a person's message and ends with a person's message or the tools' answers (never the model's: a prefill not every model takes); each tool answer answers a call of the message before, every call is answered, nobody says what is not theirs; a tool's name is 1 to 64 of letters, digits, `_` and `-`, as every vendor takes it; an answer's schema is a JSON object |
-| `IntelligenceStreamAssembler` | builds a stream's events and its response; a tool call is whole only when its arguments parse as an object, and one cut off is never handed on. `Break` ends the text being gathered, so a provider can keep apart what stood between two texts (Claude's thinking) |
+| `IntelligenceStreamAssembler` | builds a stream's events and its response; a tool call is whole only when its arguments parse as an object, and one cut off is never handed on. `Break` ends the text being gathered, so a provider can keep apart what stood between two texts (Claude's thinking); `CallNamed` names a call whose name came after its id (3.1.0) |
 
 A provider carries the conversation and nothing else: it runs no tool, keeps no history and decides nothing. A request that
 asks what the endpoint cannot do (an image in a tool's answer to OpenAI-compatible servers, a final schema with tools) is

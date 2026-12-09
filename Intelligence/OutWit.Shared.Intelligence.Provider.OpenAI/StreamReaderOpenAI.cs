@@ -48,6 +48,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             var calls = new Dictionary<int, string>();
             string? finish = null;
             var model = string.Empty;
+            var isRefused = false;
             long read = 0;
             while (true)
             {
@@ -94,13 +95,14 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 if (line is null)
                 {
                     // The service closed the stream: an end only when the model had said it finished.
-                    foreach (var last in finish is null ? [assembler.Failed(IntelligenceTransportErrorCode.Network)] : End(assembler, finish, model))
+                    foreach (var last in finish is null ? [assembler.Failed(IntelligenceTransportErrorCode.Network)] : End(assembler, finish, model, isRefused))
                         yield return last;
 
                     yield break;
                 }
 
-                read += line.Length;
+                // The bound is on what came over the wire: the line's bytes and its end.
+                read += Encoding.UTF8.GetByteCount(line) + 1;
                 if (read > maximumBytes)
                 {
                     yield return Unreadable(assembler);
@@ -113,7 +115,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 var data = line.Substring(DATA.Length).Trim();
                 if (data == DONE)
                 {
-                    foreach (var last in finish is null ? [assembler.Failed(IntelligenceTransportErrorCode.Network)] : End(assembler, finish, model))
+                    foreach (var last in finish is null ? [assembler.Failed(IntelligenceTransportErrorCode.Network)] : End(assembler, finish, model, isRefused))
                         yield return last;
 
                     yield break;
@@ -122,7 +124,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 List<IntelligenceStreamEvent>? events;
                 try
                 {
-                    events = Chunk(data, assembler, calls, ref finish, ref model);
+                    events = Chunk(data, assembler, calls, ref finish, ref model, ref isRefused);
                 }
                 catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException)
                 {
@@ -144,7 +146,8 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             }
         }
 
-        private static List<IntelligenceStreamEvent> Chunk(string data, IntelligenceStreamAssembler assembler, Dictionary<int, string> calls, ref string? finish, ref string model)
+        private static List<IntelligenceStreamEvent> Chunk(string data, IntelligenceStreamAssembler assembler, Dictionary<int, string> calls, ref string? finish, ref string model,
+            ref bool isRefused)
         {
             var events = new List<IntelligenceStreamEvent>();
             using var document = JsonDocument.Parse(data);
@@ -162,6 +165,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
                 {
                     Add(events, assembler.Text(ConversationWireOpenAI.String(delta, "content")));
+
+                    // A refusal streamed is a refusal, as in a whole answer: its words are not the answer's.
+                    isRefused |= ConversationWireOpenAI.String(delta, "refusal") is { Length: > 0 };
                     if (delta.TryGetProperty("tool_calls", out var fragments) && fragments.ValueKind == JsonValueKind.Array)
                     {
                         foreach (var fragment in fragments.EnumerateArray())
@@ -178,26 +184,32 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             return events;
         }
 
-        // A call is known by its index: its first fragment brings its id and name, the rest only arguments.
+        // A call is known by its index: its first fragment brings its id, most often its name too, the rest its arguments. A
+        // name that comes later is taken; an id another call of the answer has is replaced, so two calls never merge.
         private static void Fragment(List<IntelligenceStreamEvent> events, IntelligenceStreamAssembler assembler, Dictionary<int, string> calls, JsonElement fragment)
         {
             var index = fragment.TryGetProperty("index", out var at) && at.TryGetInt32(out var number) ? number : calls.Count;
             var function = fragment.TryGetProperty("function", out var found) ? found : default;
+            var name = ConversationWireOpenAI.String(function, "name");
             if (!calls.TryGetValue(index, out var id))
             {
-                id = ConversationWireOpenAI.String(fragment, "id") is { Length: > 0 } given ? given : ConversationWireOpenAI.NewCallId();
+                id = ConversationWireOpenAI.String(fragment, "id") is { Length: > 0 } given && !calls.ContainsValue(given) ? given : ConversationWireOpenAI.NewCallId();
                 calls[index] = id;
-                Add(events, assembler.CallStarted(id, ConversationWireOpenAI.String(function, "name") ?? string.Empty));
+                Add(events, assembler.CallStarted(id, name ?? string.Empty));
+            }
+            else if (name is { Length: > 0 })
+            {
+                assembler.CallNamed(id, name);
             }
 
             Add(events, assembler.Arguments(id, ConversationWireOpenAI.String(function, "arguments")));
         }
 
-        // The calls end, those whole said so, and the answer is complete.
-        private static List<IntelligenceStreamEvent> End(IntelligenceStreamAssembler assembler, string finish, string model)
+        // The calls end, those whole said so, and the answer is complete: refused when the model refused, whatever else it sent.
+        private static List<IntelligenceStreamEvent> End(IntelligenceStreamAssembler assembler, string finish, string model, bool isRefused)
         {
             var events = new List<IntelligenceStreamEvent>(assembler.EndCalls());
-            events.Add(assembler.Completed(ConversationWireOpenAI.StopOf(finish), model));
+            events.Add(assembler.Completed(isRefused ? IntelligenceConversationStopKind.Refused : ConversationWireOpenAI.StopOf(finish), model));
             return events;
         }
 

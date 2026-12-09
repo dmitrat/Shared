@@ -298,6 +298,75 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
 
         #endregion
 
+        #region Stream Edge Tests
+
+        [Test]
+        public async Task AStreamedRefusalIsARefusalAsInAWholeAnswerTest()
+        {
+            var streamed = new ChatServerFixture().Then(HttpStatusCode.OK, Sse(
+                """{"model":"m","choices":[{"index":0,"delta":{"refusal":"I can't "}}]}""",
+                """{"model":"m","choices":[{"index":0,"delta":{"refusal":"help with that."}}]}""",
+                """{"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}""",
+                "[DONE]"));
+            var whole = new ChatServerFixture().Then(HttpStatusCode.OK, ChatServerFixture.Answer(content: null, refusal: "I can't help with that."));
+
+            var events = await Events(Provider(streamed, LOCAL), Turn(IntelligenceMessage.User("Hi")));
+            var answered = await Provider(whole, LOCAL).ConverseAsync(Turn(IntelligenceMessage.User("Hi")));
+
+            Assert.That(events[^1].Response!.Stop, Is.EqualTo(IntelligenceConversationStopKind.Refused));
+            Assert.That(events[^1].Response!.Stop, Is.EqualTo(answered.Stop), "a stream and a whole answer end alike");
+        }
+
+        [Test]
+        public async Task ACallWhoseNameComesLaterIsNamedTest()
+        {
+            var server = new ChatServerFixture().Then(HttpStatusCode.OK, Sse(
+                """{"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"arguments":"{\"city\""}}]}}]}""",
+                """{"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"weather","arguments":":\"Haifa\"}"}}]}}]}""",
+                """{"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""",
+                "[DONE]"));
+
+            var events = await Events(Provider(server, LOCAL), Turn(IntelligenceMessage.User("Weather?")));
+
+            var call = events[^1].Response!.Message.ToolCalls.Single();
+            Assert.That((call.Name, call.Arguments), Is.EqualTo(("weather", """{"city":"Haifa"}""")));
+        }
+
+        [Test]
+        public async Task TwoCallsWithOneIdNeverMergeTest()
+        {
+            var server = new ChatServerFixture().Then(HttpStatusCode.OK, Sse(
+                """{"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"dup","function":{"name":"weather","arguments":"{\"city\":\"A\"}"}}]}}]}""",
+                """{"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"dup","function":{"name":"weather","arguments":"{\"city\":\"B\"}"}}]}}]}""",
+                """{"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""",
+                "[DONE]"));
+
+            var events = await Events(Provider(server, LOCAL), Turn(IntelligenceMessage.User("Weather?")));
+
+            var calls = events[^1].Response!.Message.ToolCalls;
+            Assert.That(calls.Select(call => call.Arguments), Is.EqualTo(new[] { """{"city":"A"}""", """{"city":"B"}""" }));
+            Assert.That(calls.Select(call => call.CallId).Distinct().Count(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task AStreamIsBoundedByTheBytesThatCameTest()
+        {
+            // Every letter two bytes on the wire: the text is under the bound, its bytes over it.
+            var letters = new string('א', 400);
+            var server = new ChatServerFixture().Then(HttpStatusCode.OK, Sse(
+                $$$"""{"model":"m","choices":[{"index":0,"delta":{"content":"{{{letters}}}"}}]}""",
+                """{"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}""",
+                "[DONE]"));
+            var provider = new IntelligenceProviderOpenAI(new IntelligenceConnection { BaseUrl = LOCAL, ModelId = "test-model", MaximumRetries = 0 },
+                new IntelligenceKeySourceFixed(KEY), new HttpClient(server), null, (_, _) => Task.CompletedTask, 600);
+
+            var events = await Events(provider, Turn(IntelligenceMessage.User("Hi")));
+
+            Assert.That(events[^1].Kind, Is.EqualTo(IntelligenceStreamEventKind.Failed));
+        }
+
+        #endregion
+
         #region Tools
 
         private static IntelligenceProviderOpenAI Provider(ChatServerFixture server, string baseUrl)

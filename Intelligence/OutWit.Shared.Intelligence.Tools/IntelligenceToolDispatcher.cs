@@ -1,10 +1,14 @@
 using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using OutWit.Shared.Intelligence.Tools.Exceptions;
 using OutWit.Shared.Intelligence.Tools.Interfaces;
 using OutWit.Shared.Intelligence.Tools.Model;
+using OutWit.Shared.Intelligence.Tools.Schema;
 
 namespace OutWit.Shared.Intelligence.Tools
 {
@@ -14,7 +18,8 @@ namespace OutWit.Shared.Intelligence.Tools
     /// <see cref="IntelligenceToolStatus.Failed"/>, in the words the host chooses (by default, none of the exception's);
     /// so does a fault of the host's registry or policy. Only a decision that allows the call runs it: a decision the
     /// dispatcher does not know, or none, refuses it. A tool's steps reach the caller while the call runs and never after
-    /// its result.
+    /// its result. The policy and the tool get the arguments as they were checked: a member sent as null is not there, and
+    /// no arguments are an empty object. A tool that declares its answer answers with that one JSON value and nothing more.
     /// </summary>
     public sealed class IntelligenceToolDispatcher : IIntelligenceToolDispatcher
     {
@@ -40,6 +45,9 @@ namespace OutWit.Shared.Intelligence.Tools
 
         /// <summary>The code of a fault of the host's registry or policy, before the tool ran.</summary>
         public const string DISPATCH_FAULT = "dispatch-fault";
+
+        // The arguments of a call that sends none.
+        private static readonly JsonElement NO_ARGUMENTS = JsonDocument.Parse("{}").RootElement.Clone();
 
         #endregion
 
@@ -93,6 +101,10 @@ namespace OutWit.Shared.Intelligence.Tools
 
                 if (tool.Input.WhyNot(invocation.Arguments) is { } why)
                     return Stamped(IntelligenceToolResult.Ended(IntelligenceToolStatus.InvalidArguments, why, INVALID_ARGUMENTS), invocation);
+
+                // What the policy decides on and what the tool runs with is what was checked.
+                if (Normalized(invocation.Arguments) is { } normalized)
+                    invocation = invocation.Taking(normalized);
 
                 decision = await m_policy.DecideAsync(tool, invocation, cancellationToken).ConfigureAwait(false);
             }
@@ -156,10 +168,20 @@ namespace OutWit.Shared.Intelligence.Tools
                 gate?.Close();
             }
 
-            // A tool that declares its answer answers in JSON, and as declared.
+            // A tool that declares its answer answers in JSON, as declared, and with nothing the declaration does not hold.
             if (result.IsSucceeded && tool.Output != null)
             {
-                var wrong = result.Json is { } answer ? tool.Output.WhyNotAnswer(answer) : "the answer is not JSON";
+                string? wrong;
+                try
+                {
+                    wrong = WhyNotDeclared(tool.Output, result);
+                }
+                catch (Exception exception)
+                {
+                    m_logger?.LogWarning(exception, "the answer of {Tool} could not be checked (call {InvocationId})", name, invocation.InvocationId);
+                    wrong = "the answer could not be read";
+                }
+
                 if (wrong != null)
                 {
                     m_logger?.LogWarning("the tool {Tool} answered otherwise than it declares (call {InvocationId}): {Why}", name, invocation.InvocationId, wrong);
@@ -168,6 +190,75 @@ namespace OutWit.Shared.Intelligence.Tools
             }
 
             return result;
+        }
+
+        private static string? WhyNotDeclared(IntelligenceToolSchema output, IntelligenceToolResult result)
+        {
+            var json = result.Parts.OfType<IntelligenceToolJsonPart>().ToList();
+            if (json.Count == 0)
+                return "the answer is not JSON";
+
+            if (json.Count > 1 || result.Parts.Count > 1)
+                return $"the answer has {result.Parts.Count} parts; the tool declares one JSON value";
+
+            return output.WhyNotAnswer(json[0].Value);
+        }
+
+        // The arguments as checked: none is an empty object, and a member sent as null is a member not sent, at every
+        // depth. Null when they are so already.
+        private static JsonElement? Normalized(JsonElement arguments)
+        {
+            if (arguments.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+                return NO_ARGUMENTS;
+
+            if (!HasNullMember(arguments))
+                return null;
+
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream))
+                WriteWithoutNullMembers(writer, arguments);
+
+            using var document = JsonDocument.Parse(stream.ToArray());
+            return document.RootElement.Clone();
+        }
+
+        private static bool HasNullMember(JsonElement value)
+        {
+            return value.ValueKind switch
+            {
+                JsonValueKind.Object => value.EnumerateObject().Any(member => member.Value.ValueKind == JsonValueKind.Null || HasNullMember(member.Value)),
+                JsonValueKind.Array => value.EnumerateArray().Any(HasNullMember),
+                _ => false
+            };
+        }
+
+        private static void WriteWithoutNullMembers(Utf8JsonWriter writer, JsonElement value)
+        {
+            switch (value.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    writer.WriteStartObject();
+                    foreach (var member in value.EnumerateObject().Where(member => member.Value.ValueKind != JsonValueKind.Null))
+                    {
+                        writer.WritePropertyName(member.Name);
+                        WriteWithoutNullMembers(writer, member.Value);
+                    }
+
+                    writer.WriteEndObject();
+                    break;
+
+                case JsonValueKind.Array:
+                    writer.WriteStartArray();
+                    foreach (var item in value.EnumerateArray())
+                        WriteWithoutNullMembers(writer, item);
+
+                    writer.WriteEndArray();
+                    break;
+
+                default:
+                    value.WriteTo(writer);
+                    break;
+            }
         }
 
         // The result named for its call: a copy, so a result the handler keeps and gives again is never changed.

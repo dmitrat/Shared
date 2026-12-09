@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,7 +19,9 @@ namespace OutWit.Shared.Intelligence.Agent
     /// each within the turn's budget of calls, none run again past the budget of repeats, a call that needs approval run
     /// only once the host's broker brings a person's approval (their time stops the turn's clock), and every call
     /// answered, run or not, so the model and the history know what happened. The answers of a round are kept as they
-    /// come: a round cut short says what ran, what was cut while it ran, and what never started.
+    /// come: a round cut short says what ran, what was cut while it ran, and what never started, and every call proposed in
+    /// the events ends in one there too. A call the turn stopped waiting for goes on until its tool returns, and the next
+    /// call of the session waits for it.
     /// </summary>
     internal sealed class IntelligenceAgentCalls
     {
@@ -33,11 +37,13 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private readonly IntelligenceAgentSessionOptions m_options;
         private readonly IIntelligenceToolDispatcher m_dispatcher;
+        private readonly IntelligenceAgentOperations m_operations;
         private readonly string m_sessionId;
         private readonly IntelligenceAgentClock m_clock;
         private readonly Action<IntelligenceAgentEventKind, string?, string?, string?, IntelligenceToolResult?, IntelligenceUsage?, double?, bool?> m_emit;
         private readonly Dictionary<string, int> m_seen = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IntelligenceToolResultPart> m_answers = new(StringComparer.Ordinal);
+        private readonly List<IntelligenceToolCallPart> m_open = [];
         private string? m_running;
         private int m_run;
 
@@ -45,11 +51,12 @@ namespace OutWit.Shared.Intelligence.Agent
 
         #region Constructors
 
-        public IntelligenceAgentCalls(IntelligenceAgentSessionOptions options, IIntelligenceToolDispatcher dispatcher, string sessionId, IntelligenceAgentClock clock,
-            Action<IntelligenceAgentEventKind, string?, string?, string?, IntelligenceToolResult?, IntelligenceUsage?, double?, bool?> emit)
+        public IntelligenceAgentCalls(IntelligenceAgentSessionOptions options, IIntelligenceToolDispatcher dispatcher, IntelligenceAgentOperations operations,
+            string sessionId, IntelligenceAgentClock clock, Action<IntelligenceAgentEventKind, string?, string?, string?, IntelligenceToolResult?, IntelligenceUsage?, double?, bool?> emit)
         {
             m_options = options;
             m_dispatcher = dispatcher;
+            m_operations = operations;
             m_sessionId = sessionId;
             m_clock = clock;
             m_emit = emit;
@@ -76,6 +83,7 @@ namespace OutWit.Shared.Intelligence.Agent
             foreach (var call in calls)
             {
                 token.ThrowIfCancellationRequested();
+                m_open.Add(call);
                 m_emit(IntelligenceAgentEventKind.ToolProposed, null, call.Name, call.CallId, null, null, null, null);
                 if (!offered.Contains(call.Name))
                 {
@@ -98,7 +106,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
                 using (arguments)
                 {
-                    var key = call.Name + "\n" + JsonSerializer.Serialize(arguments.RootElement);
+                    var key = call.Name + "\n" + Canonical(arguments.RootElement);
                     m_seen[key] = m_seen.TryGetValue(key, out var times) ? times + 1 : 1;
                     if (m_seen[key] > m_options.Budget.MaximumIdenticalCalls)
                     {
@@ -108,11 +116,8 @@ namespace OutWit.Shared.Intelligence.Agent
                     }
 
                     m_run++;
-                    m_running = call.CallId;
                     var result = await RunAsync(call, arguments.RootElement, token).ConfigureAwait(false);
-                    m_running = null;
-                    m_emit(IntelligenceAgentEventKind.ToolCompleted, result.Message, call.Name, call.CallId, result, null, null, null);
-                    m_answers[call.CallId] = Answer(call, result);
+                    Completed(call, result, Answer(call, result));
                 }
             }
 
@@ -121,6 +126,23 @@ namespace OutWit.Shared.Intelligence.Agent
                 ending = "the model repeated its calls without progress";
 
             return (IntelligenceMessage.Tools(calls.Select(call => m_answers[call.CallId]).ToArray()), ending);
+        }
+
+        /// <summary>
+        /// Ends in the events every call proposed and not ended: the one cut while it ran with its effect not known, the
+        /// others as not run. Their answers are the ones the history keeps.
+        /// </summary>
+        public void Finish()
+        {
+            foreach (var call in m_open.ToList())
+            {
+                var isRunning = string.Equals(call.CallId, m_running, StringComparison.Ordinal);
+                var words = isRunning ? CUT_WHILE_RUNNING : NOT_STARTED;
+                var result = IntelligenceToolResult.Ended(isRunning ? IntelligenceToolStatus.OutcomeUnknown : IntelligenceToolStatus.Cancelled, words);
+                Completed(call, result, new IntelligenceToolResultPart(call.CallId, words, isError: true));
+            }
+
+            m_running = null;
         }
 
         /// <summary>
@@ -138,9 +160,12 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private async Task<IntelligenceToolResult> RunAsync(IntelligenceToolCallPart call, JsonElement arguments, CancellationToken token)
         {
+            // A call of an earlier turn that its turn stopped waiting for runs to its end before this one starts.
+            await m_operations.SettledAsync(token).ConfigureAwait(false);
+
             var progress = new Progress(step => m_emit(IntelligenceAgentEventKind.ToolProgress, step.Words, call.Name, call.CallId, null, null, step.Share, null));
             m_emit(IntelligenceAgentEventKind.ToolStarted, null, call.Name, call.CallId, null, null, null, null);
-            var result = await m_dispatcher.InvokeAsync(Invocation(call, arguments, progress, null), token).AsTask().WaitAsync(token).ConfigureAwait(false);
+            var result = await DispatchAsync(call, Invocation(call, arguments, progress, null), token).ConfigureAwait(false);
             if (result.Status != IntelligenceToolStatus.ApprovalRequired || m_options.Approvals is null)
                 return result;
 
@@ -167,7 +192,25 @@ namespace OutWit.Shared.Intelligence.Agent
 
             // The policy decides again, now with the approval: it may still refuse.
             token.ThrowIfCancellationRequested();
-            return await m_dispatcher.InvokeAsync(Invocation(call, arguments, progress, approval), token).AsTask().WaitAsync(token).ConfigureAwait(false);
+            return await DispatchAsync(call, Invocation(call, arguments, progress, approval), token).ConfigureAwait(false);
+        }
+
+        // While the dispatcher has the call, its effect is not known if the turn ends; the call is followed until it returns,
+        // even after the turn stopped waiting for it.
+        private async Task<IntelligenceToolResult> DispatchAsync(IntelligenceToolCallPart call, IntelligenceToolInvocation invocation, CancellationToken token)
+        {
+            m_running = call.CallId;
+            var dispatched = m_operations.Track(m_dispatcher.InvokeAsync(invocation, token).AsTask());
+            var result = await dispatched.WaitAsync(token).ConfigureAwait(false);
+            m_running = null;
+            return result;
+        }
+
+        private void Completed(IntelligenceToolCallPart call, IntelligenceToolResult result, IntelligenceToolResultPart answer)
+        {
+            m_open.Remove(call);
+            m_emit(IntelligenceAgentEventKind.ToolCompleted, result.Message, call.Name, call.CallId, result, null, null, null);
+            m_answers[call.CallId] = answer;
         }
 
         private IntelligenceToolInvocation Invocation(IntelligenceToolCallPart call, JsonElement arguments, IProgress<IntelligenceToolStep> progress, IntelligenceToolApproval? approval)
@@ -183,8 +226,7 @@ namespace OutWit.Shared.Intelligence.Agent
         private void NotRun(IntelligenceToolCallPart call, IntelligenceToolStatus status, string why)
         {
             var result = IntelligenceToolResult.Ended(status, why);
-            m_emit(IntelligenceAgentEventKind.ToolCompleted, why, call.Name, call.CallId, result, null, null, null);
-            m_answers[call.CallId] = Answer(call, result);
+            Completed(call, result, Answer(call, result));
         }
 
         // What the model is told of a call's end: the answer, or how it ended and why, cut to the budget.
@@ -199,6 +241,46 @@ namespace OutWit.Shared.Intelligence.Agent
                 }))
                 : $"{result.Status}: {result.Message}";
             return new IntelligenceToolResultPart(call.CallId, IntelligenceAgentTurn.Cut(text, m_options.Budget.MaximumToolResultCharacters), !result.IsSucceeded);
+        }
+
+        // Arguments as one text whatever the order of their members, a member sent as null being one not sent: the same
+        // call said another way is the same call.
+        private static string Canonical(JsonElement arguments)
+        {
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream))
+                WriteCanonical(writer, arguments);
+
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+
+        private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)
+        {
+            switch (value.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    writer.WriteStartObject();
+                    foreach (var member in value.EnumerateObject().Where(member => member.Value.ValueKind != JsonValueKind.Null).OrderBy(member => member.Name, StringComparer.Ordinal))
+                    {
+                        writer.WritePropertyName(member.Name);
+                        WriteCanonical(writer, member.Value);
+                    }
+
+                    writer.WriteEndObject();
+                    break;
+
+                case JsonValueKind.Array:
+                    writer.WriteStartArray();
+                    foreach (var item in value.EnumerateArray())
+                        WriteCanonical(writer, item);
+
+                    writer.WriteEndArray();
+                    break;
+
+                default:
+                    value.WriteTo(writer);
+                    break;
+            }
         }
 
         // Arguments a third party's provider let through unread: none is an empty object, and what is not JSON is refused.

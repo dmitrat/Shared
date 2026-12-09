@@ -38,6 +38,35 @@ namespace OutWit.Shared.Intelligence.Agent
 
         #endregion
 
+        #region Tools
+
+        // A budget is checked before anything is asked of the model or of a tool: a limit that cannot hold is refused, not
+        // taken for no limit. The turn's time keeps its documented reading (zero or less is none).
+        private static string? WhyNot(IntelligenceAgentBudget budget)
+        {
+            if (budget.MaximumModelRounds < 1)
+                return $"the budget's MaximumModelRounds is {budget.MaximumModelRounds}; a turn asks the model at least once";
+
+            if (budget.MaximumToolCalls < 0)
+                return $"the budget's MaximumToolCalls is {budget.MaximumToolCalls}; the least is 0";
+
+            if (budget.MaximumIdenticalCalls < 1)
+                return $"the budget's MaximumIdenticalCalls is {budget.MaximumIdenticalCalls}; the least is 1";
+
+            if (budget.MaximumOutputTokens < 1)
+                return $"the budget's MaximumOutputTokens is {budget.MaximumOutputTokens}; the least is 1";
+
+            if (budget.MaximumToolResultCharacters < 0)
+                return $"the budget's MaximumToolResultCharacters is {budget.MaximumToolResultCharacters}; the least is 0";
+
+            if (budget.MaximumContextCharacters < 0)
+                return $"the budget's MaximumContextCharacters is {budget.MaximumContextCharacters}; the least is 0";
+
+            return null;
+        }
+
+        #endregion
+
         #region IIntelligenceAgentRuntime
 
         /// <inheritdoc />
@@ -45,6 +74,9 @@ namespace OutWit.Shared.Intelligence.Agent
         {
             ArgumentNullException.ThrowIfNull(options);
             ArgumentNullException.ThrowIfNull(options.Provider);
+            ArgumentNullException.ThrowIfNull(options.Budget);
+            if (WhyNot(options.Budget) is { } why)
+                throw new ArgumentOutOfRangeException(nameof(options), why);
 
             // The session keeps its own copy: options changed after it opened change nothing in it.
             return new IntelligenceAgentSession(options.Clone(), m_registry, m_dispatcher, m_logger);

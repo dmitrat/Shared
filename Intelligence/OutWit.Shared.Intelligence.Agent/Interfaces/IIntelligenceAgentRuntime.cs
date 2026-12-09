@@ -13,7 +13,8 @@ namespace OutWit.Shared.Intelligence.Agent.Interfaces
         /// </summary>
         /// <param name="options">What it is opened with; the session keeps a copy.</param>
         /// <returns>The session.</returns>
-        /// <exception cref="System.ArgumentNullException">The options, or their provider, are missing.</exception>
+        /// <exception cref="System.ArgumentNullException">The options, their provider or their budget are missing.</exception>
+        /// <exception cref="System.ArgumentOutOfRangeException">A limit of the budget cannot hold (a turn of no model request, a negative count).</exception>
         IIntelligenceAgentSession OpenSession(IntelligenceAgentSessionOptions options);
     }
 }

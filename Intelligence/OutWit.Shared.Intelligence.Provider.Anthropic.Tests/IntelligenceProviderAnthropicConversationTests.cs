@@ -329,6 +329,54 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
 
         #endregion
 
+        #region Stream Edge Tests
+
+        [Test]
+        public async Task TwoToolUsesWithOneIdNeverMergeTest()
+        {
+            var handler = new HttpMessageHandlerFixture
+            {
+                ContentType = "text/event-stream",
+                RawResponse = Sse(
+                    ("message_start", """{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":30,"output_tokens":1}}}"""),
+                    ("content_block_start", """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_dup","name":"weather","input":{}}}"""),
+                    ("content_block_delta", """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"city\":\"A\"}"}}"""),
+                    ("content_block_stop", """{"type":"content_block_stop","index":0}"""),
+                    ("content_block_start", """{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_dup","name":"weather","input":{}}}"""),
+                    ("content_block_delta", """{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"city\":\"B\"}"}}"""),
+                    ("content_block_stop", """{"type":"content_block_stop","index":1}"""),
+                    ("message_delta", """{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":40}}"""),
+                    ("message_stop", """{"type":"message_stop"}"""))
+            };
+
+            var events = await Events(Provider(handler), Turn(IntelligenceMessage.User("Weather?")));
+
+            var calls = events[^1].Response!.Message.ToolCalls;
+            Assert.That(calls.Select(call => call.Arguments), Is.EqualTo(new[] { """{"city":"A"}""", """{"city":"B"}""" }));
+            Assert.That(calls.Select(call => call.CallId).Distinct().Count(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task AToolUseWhoseInputCameWholeAtItsStartHasItTest()
+        {
+            var handler = new HttpMessageHandlerFixture
+            {
+                ContentType = "text/event-stream",
+                RawResponse = Sse(
+                    ("message_start", """{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":30,"output_tokens":1}}}"""),
+                    ("content_block_start", """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_a","name":"weather","input":{"city":"Haifa"}}}"""),
+                    ("content_block_stop", """{"type":"content_block_stop","index":0}"""),
+                    ("message_delta", """{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":40}}"""),
+                    ("message_stop", """{"type":"message_stop"}"""))
+            };
+
+            var events = await Events(Provider(handler), Turn(IntelligenceMessage.User("Weather?")));
+
+            Assert.That(events[^1].Response!.Message.ToolCalls.Single().Arguments, Is.EqualTo("""{"city":"Haifa"}"""));
+        }
+
+        #endregion
+
         #region Tools
 
         private static IntelligenceProviderAnthropic Provider(HttpMessageHandlerFixture handler, string model = "claude-sonnet-5-5")
