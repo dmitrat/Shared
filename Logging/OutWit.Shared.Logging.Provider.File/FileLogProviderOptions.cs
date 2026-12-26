@@ -22,8 +22,9 @@ namespace OutWit.Shared.Logging.Provider.File
         #region Properties
 
         /// <summary>
-        /// Maximum number of log lines parsed per query. Caps the work each
-        /// request can do regardless of how much history sits on disk. Default 50000.
+        /// Maximum number of log lines parsed per query, counted back from the newest one.
+        /// Caps the work each request can do regardless of how much history sits on disk;
+        /// older lines are not seen, whatever time range is asked for. Default 50000.
         /// </summary>
         public int MaxScannedEntries { get; set; } = DEFAULT_MAX_SCANNED_ENTRIES;
 

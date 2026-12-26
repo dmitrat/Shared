@@ -59,14 +59,27 @@ namespace OutWit.Shared.Email.Provider.Smtp.Tests
 
         #region Status code → Kind
 
+        [TestCase(400)]
         [TestCase(421)]
+        [TestCase(432)]   // a password transition is needed
+        [TestCase(447)]   // the message timed out
         [TestCase(450)]
         [TestCase(451)]
         [TestCase(452)]
+        [TestCase(454)]   // temporary authentication failure, TLS not available due to a temporary reason
+        [TestCase(455)]   // the server cannot accommodate the parameters now
+        [TestCase(499)]
         public void TransientStatusCodesMapToTransientTest(int code)
         {
             var kind = SmtpFailureClassifier.ClassifyStatusCode(code);
             Assert.That(kind, Is.EqualTo(EmailFailureKind.Transient));
+        }
+
+        [Test]
+        public void CommandRefusedForTheTimeBeingMapsToTransientTest()
+        {
+            var refused = new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, (SmtpStatusCode)454, "4.7.0 try again later");
+            Assert.That(SmtpFailureClassifier.Classify(refused), Is.EqualTo(EmailFailureKind.Transient));
         }
 
         [Test]

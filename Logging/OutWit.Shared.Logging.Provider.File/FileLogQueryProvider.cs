@@ -248,8 +248,8 @@ namespace OutWit.Shared.Logging.Provider.File
                 return matched;
             }
 
-            // Newest files first — capping by MaxScannedEntries should preferentially
-            // keep recent entries rather than the oldest ones still on disk.
+            // Newest files first, and of a file longer than what is left of the cap its last
+            // lines (ReadFile): MaxScannedEntries keeps the recent entries, not the oldest ones.
             var files = Directory.EnumerateFiles(m_logsPath, m_filePattern, SearchOption.TopDirectoryOnly)
                 .Select(f => new FileInfo(f))
                 .OrderByDescending(f => f.LastWriteTimeUtc);
@@ -272,6 +272,8 @@ namespace OutWit.Shared.Logging.Provider.File
             try
             {
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                stream.Position = LogFileTail.FindStart(stream, cap - scanned, ct);
+
                 using var reader = new StreamReader(stream);
 
                 string? line;

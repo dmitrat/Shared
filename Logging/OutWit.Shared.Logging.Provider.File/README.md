@@ -43,7 +43,7 @@ Plugin reads its own `appsettings.json` from inside the deployed module folder:
 
 | Setting | Default | Description |
 |---|---|---|
-| `MaxScannedEntries` | `50000` | Maximum number of lines parsed per query. Caps the work each request can do regardless of how much history sits on disk. |
+| `MaxScannedEntries` | `50000` | Maximum number of lines parsed per query, counted back from the newest one: the newest file first, and of a file longer than the limit its last lines. Caps the work each request can do regardless of how much history sits on disk. |
 | `FallbackLogsPath` | `logs` | Directory used only when the host did not register a `HostLoggingInfo`. Relative paths resolve under the plugin's base directory. |
 | `FallbackFilePattern` | `log-*.json` | Glob pattern used only when the host did not register a `HostLoggingInfo`. |
 
@@ -55,14 +55,16 @@ The parser is defensive about field names — supports both the NewRelic
 log enricher format (the WitIdentity production default —
 `timestamp` / `log.level` / `message` / `service.name` / `hostname` …)
 and Serilog's compact JSON shape (`@t` / `@l` / `@mt` / `@x`). Mixing files
-of different shapes in the same directory works.
+of different shapes in the same directory works. Files are read as UTF-8,
+which is what Serilog writes.
 
 ## Honest limitations
 
 | Limitation | Why | Workaround |
 |---|---|---|
 | Only sees this host's logs | Files live on local disk | For multi-replica, mount a shared volume or switch to NewRelic / Loki |
-| O(scan) per query | Full file scan filtered in-memory | `MaxScannedEntries` caps work per request; cap your time range |
+| O(scan) per query | Lines are filtered in-memory | `MaxScannedEntries` caps work per request |
+| Sees only the newest `MaxScannedEntries` lines | The cap holds whatever time range is asked for | Raise it if a busy host writes more than that in the time you look back on |
 | Loses old logs on rotation | Serilog `retainedFileCountLimit` is the upper bound | Increase the limit or ship to a log service |
 | No live tail | Files are scanned, not subscribed | Refresh the page; latency = polling interval |
 
