@@ -42,6 +42,13 @@ namespace OutWit.Shared.Email.Provider.Smtp.Tests
         }
 
         [Test]
+        public void ConnectionDroppedByTheServerMapsToTransientTest()
+        {
+            var kind = SmtpFailureClassifier.Classify(new SmtpProtocolException("The SMTP server has unexpectedly disconnected."));
+            Assert.That(kind, Is.EqualTo(EmailFailureKind.Transient));
+        }
+
+        [Test]
         public void OperationCanceledMapsToTransientTest()
         {
             var kind = SmtpFailureClassifier.Classify(new OperationCanceledException());

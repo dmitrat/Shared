@@ -23,6 +23,8 @@ namespace OutWit.Shared.Email.Provider.Smtp
             {
                 AuthenticationException             => EmailFailureKind.AuthFailure,
                 SmtpCommandException cmd            => ClassifySmtpCommand(cmd),
+                // The server hung up, or what it said was cut short: the connection is at fault, not the message.
+                SmtpProtocolException               => EmailFailureKind.Transient,
                 IOException                         => EmailFailureKind.Transient,
                 SocketException                     => EmailFailureKind.Transient,
                 TimeoutException                    => EmailFailureKind.Transient,

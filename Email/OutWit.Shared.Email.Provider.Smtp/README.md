@@ -61,6 +61,7 @@ MailKit exceptions are mapped to neutral `EmailFailureKind` values so the host's
 | SMTP 550, 551, 553 | `InvalidRecipient` (don't retry, mark recipient bad) |
 | SMTP 552 (message too large) | `Permanent` |
 | `IOException` / `SocketException` / `TimeoutException` | `Transient` |
+| `SmtpProtocolException` (the server dropped the connection) | `Transient` |
 | Any other 5xx, generic exceptions | `Permanent` |
 
 ## Testing locally with MailHog
