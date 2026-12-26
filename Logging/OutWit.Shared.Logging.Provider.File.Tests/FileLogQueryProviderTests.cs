@@ -291,45 +291,126 @@ namespace OutWit.Shared.Logging.Provider.File.Tests
             Assert.That(page.Items.Select(e => e.Message), Is.EquivalentTo(new[] { "good", "also good" }));
         }
 
-        [Test]
-        public async Task MaxScannedEntriesCapsWorkTest()
+        #endregion
+
+        #region Scan limit
+
+        [TestCase("\n", true)]
+        [TestCase("\n", false)]
+        [TestCase("\r\n", true)]
+        [TestCase("\r\n", false)]
+        public async Task FileLongerThanTheLimitKeepsItsNewestLinesTest(string newLine, bool endsWithNewLine)
         {
-            using (var writer = new StreamWriter(Path.Combine(m_logsDir, "log-1.json")))
-            {
-                for (var i = 0; i < 100; i++)
-                    writer.WriteLine(JsonLine($"2024-05-13T10:00:{i:D2}Z", "Information", $"line-{i:D2}"));
-            }
+            var lines = NumberedLines(0, 100);
+            WriteText("log-1.json", string.Join(newLine, lines) + (endsWithNewLine ? newLine : ""));
 
-            var provider = new FileLogQueryProvider(
-                m_logsDir,
-                "log-*.json",
-                new FileLogProviderOptions { MaxScannedEntries = 10 },
-                NullLogger<FileLogQueryProvider>.Instance);
+            var page = await QueryDayAsync(NewProvider(maxScannedEntries: 10));
 
-            var page = await provider.QueryAsync(new LogQuery
+            Assert.That(page.Items.Select(e => e.Message), Is.EqualTo(NumberedMessages(90, 10).Reverse()));
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(37)]
+        [TestCase(599)]
+        [TestCase(600)]
+        [TestCase(601)]
+        public async Task LimitCountsLinesOfAnyLengthTest(int limit)
+        {
+            // About 900 KB of lines from a few bytes to several kilobytes, with letters of two bytes each,
+            // so that lines and letters fall across the borders of whatever block the file is read in.
+            var random = new Random(20261226);
+            var messages = Enumerable.Range(0, 600).Select(i => $"{i} " + new string('я', random.Next(0, 1500))).ToArray();
+            WriteFile("log-1.json", messages.Select((message, i) => JsonLine(TimeOf(i), "Information", message)).ToArray());
+
+            var page = await QueryDayAsync(NewProvider(limit));
+
+            Assert.That(page.Items.Select(e => e.Message), Is.EqualTo(messages.TakeLast(limit).Reverse()));
+        }
+
+        [Test]
+        public async Task LineLongerThanAnyBlockIsReadWholeTest()
+        {
+            var longMessage = new string('ю', 200_000);
+            WriteFile("log-1.json",
+                JsonLine(TimeOf(0), "Information", "older"),
+                JsonLine(TimeOf(1), "Information", longMessage),
+                JsonLine(TimeOf(2), "Information", "newest"));
+
+            var page = await QueryDayAsync(NewProvider(maxScannedEntries: 2));
+
+            Assert.That(page.Items.Select(e => e.Message), Is.EqualTo(new[] { "newest", longMessage }));
+        }
+
+        [Test]
+        public async Task WhatIsLeftOfTheLimitGoesToTheNewestLinesOfTheOlderFileTest()
+        {
+            WriteFile("log-1.json", NumberedLines(0, 20));
+            WriteFile("log-2.json", NumberedLines(20, 5));
+            System.IO.File.SetLastWriteTimeUtc(Path.Combine(m_logsDir, "log-1.json"), new DateTime(2024, 5, 13, 10, 0, 0, DateTimeKind.Utc));
+            System.IO.File.SetLastWriteTimeUtc(Path.Combine(m_logsDir, "log-2.json"), new DateTime(2024, 5, 13, 11, 0, 0, DateTimeKind.Utc));
+
+            var page = await QueryDayAsync(NewProvider(maxScannedEntries: 8));
+
+            Assert.That(page.Items.Select(e => e.Message), Is.EqualTo(NumberedMessages(17, 8).Reverse()));
+        }
+
+        [Test]
+        public async Task LastMinutesOfALongFileAreFoundTest()
+        {
+            WriteFile("log-1.json", NumberedLines(0, 600));
+
+            var page = await NewProvider(maxScannedEntries: 100).QueryAsync(new LogQuery
             {
-                From = new DateTime(2024, 5, 13, 9, 0, 0, DateTimeKind.Utc),
-                To   = new DateTime(2024, 5, 13, 11, 0, 0, DateTimeKind.Utc),
+                From = new DateTime(2024, 5, 13, 0, 9, 0, DateTimeKind.Utc),
+                To   = new DateTime(2024, 5, 13, 0, 10, 0, DateTimeKind.Utc),
                 PageSize = 100
             });
 
-            // Only the first 10 scanned lines were considered.
-            Assert.That(page.Items.Length, Is.LessThanOrEqualTo(10));
+            // One line a second: the tenth minute holds the lines 540 to 599.
+            Assert.That(page.Items.Select(e => e.Message), Is.EqualTo(NumberedMessages(540, 60).Reverse()));
         }
 
         #endregion
 
         #region Tools
 
-        private FileLogQueryProvider NewProvider() => new(
+        private FileLogQueryProvider NewProvider(int maxScannedEntries = FileLogProviderOptions.DEFAULT_MAX_SCANNED_ENTRIES) => new(
             m_logsDir,
             "log-*.json",
-            new FileLogProviderOptions(),
+            new FileLogProviderOptions { MaxScannedEntries = maxScannedEntries },
             NullLogger<FileLogQueryProvider>.Instance);
+
+        private static Task<LogPage> QueryDayAsync(FileLogQueryProvider provider) => provider.QueryAsync(new LogQuery
+        {
+            From = new DateTime(2024, 5, 13, 0, 0, 0, DateTimeKind.Utc),
+            To   = new DateTime(2024, 5, 14, 0, 0, 0, DateTimeKind.Utc),
+            PageSize = 1000
+        });
 
         private void WriteFile(string name, params string[] lines)
         {
             System.IO.File.WriteAllLines(Path.Combine(m_logsDir, name), lines);
+        }
+
+        private void WriteText(string name, string text)
+        {
+            System.IO.File.WriteAllText(Path.Combine(m_logsDir, name), text);
+        }
+
+        private static string TimeOf(int second)
+        {
+            return new DateTime(2024, 5, 13, 0, 0, 0, DateTimeKind.Utc).AddSeconds(second).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        }
+
+        private static string[] NumberedMessages(int first, int count)
+        {
+            return Enumerable.Range(first, count).Select(i => $"line-{i}").ToArray();
+        }
+
+        private static string[] NumberedLines(int first, int count)
+        {
+            return Enumerable.Range(first, count).Select(i => JsonLine(TimeOf(i), "Information", $"line-{i}")).ToArray();
         }
 
         private static string JsonLine(string timestamp, string level, string message)

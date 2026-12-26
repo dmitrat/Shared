@@ -23,6 +23,8 @@ namespace OutWit.Shared.Email.Provider.Smtp
             {
                 AuthenticationException             => EmailFailureKind.AuthFailure,
                 SmtpCommandException cmd            => ClassifySmtpCommand(cmd),
+                // The server hung up, or what it said was cut short: the connection is at fault, not the message.
+                SmtpProtocolException               => EmailFailureKind.Transient,
                 IOException                         => EmailFailureKind.Transient,
                 SocketException                     => EmailFailureKind.Transient,
                 TimeoutException                    => EmailFailureKind.Transient,
@@ -43,8 +45,8 @@ namespace OutWit.Shared.Email.Provider.Smtp
         {
             return code switch
             {
-                // 4xx — transient; server says "try again later"
-                421 or 450 or 451 or 452 => EmailFailureKind.Transient,
+                // 4xx — transient, every one of them (RFC 5321, 4.2.1); server says "try again later"
+                >= 400 and <= 499        => EmailFailureKind.Transient,
                 // 5xx authentication
                 535                      => EmailFailureKind.AuthFailure,
                 // 5xx bad recipient
