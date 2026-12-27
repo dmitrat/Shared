@@ -55,7 +55,7 @@ message inside the conversation, right after a person's turn that says whose wor
 4.8 and later, Sonnet 5.5 and 5.6, Haiku 5.5, Fable and Mythos 5 and later. For other models, beside the tools' answers
 and before a person's words it is text in the person's turn, said to be the application's.
 
-**Thinking and what came before it (3.2.0).** The latest models take a thinking block back only after the instructions,
+**Thinking and what came before it (3.3.0).** The latest models take a thinking block back only after the instructions,
 the tools and the messages it first came after; when any of that changed, the request is refused with HTTP 400. A host
 keeps a conversation by adding to it and changing nothing (`OutWit.Shared.Intelligence.Agent` does). A conversation whose
 beginning did change, for one held by an older version of the application, is not lost: the provider asks once more and
@@ -84,8 +84,10 @@ refuses to take one back: the request is asked once more, with `IsContinuationDr
 (`tool_search_tool_bm25_20251119`, no beta) stands before those: they are read, paid for and held to only once found, so
 one may join a conversation or leave it unfound without a refusal. What Claude searched and found is kept with its
 message's thinking and goes back where it stood; a search the answer broke off before its result does not, and a tool no
-longer declared is taken out of what was found, since the service refuses a name it does not know. The models Claude's documentation does not name for it (Sonnet 4.5 and
-those before 4.5) are told of every tool at once, and `Capabilities` say so.
+longer declared is taken out of what was found, since the service refuses a name it does not know. The search takes a
+tool's name for one word, so its words go after the description: `report_rename` is told with "(report rename)" and is
+found by "rename". The models Claude's documentation does not name for it (Sonnet 4.5 and those before 4.5) are told of
+every tool at once, and `Capabilities` say so.
 
 **The models (3.3.0).** The provider is an `IIntelligenceModelCatalog`: `ListAsync` and `FindAsync` ask
 `GET /v1/models`, which costs no tokens and needs no model chosen. Each model has its name, its context and output limits
@@ -96,6 +98,11 @@ model's family.
 than the model takes says so (`IsContextFull`), and an answer that filled the context ends as `ContextFull`;
 a model Claude does not know says so (`IsModelMissing`).
 
+**What was tried with the service itself** (2026-12-27, Haiku 5.5 and Sonnet 5.6): thinking taken back over turns, tool
+calls and a conversation kept as text; the refusal of a changed one, asked again; the cache; Claude's summary and the
+turns after it; its search among 47 tools; an image in a tool's answer; the list of models.
+`IntelligenceUsage.ReasoningTokens` is what Claude counts as thinking, and is in its count of the answer.
+
 ## Namespaces (3.0.0)
 
 The provider, its factory and its plugin stay in this package's root namespace; the contract's types moved by kind
@@ -103,10 +110,8 @@ The provider, its factory and its plugin stay in this package's root namespace; 
 
 ## 3.3.0
 
-The cache, the models, the reasons, the summaries and the search among tools, as above. Nothing a host wrote for 3.2 has to change:
+The cache, the models, the reasons, the summaries and the search among tools, as above, and what a host may notice:
 [MIGRATION.md](https://github.com/dmitrat/Shared/blob/main/Intelligence/MIGRATION.md).
-
-## 3.2.0
 
 The refusal of a changed conversation answered as above. Opus 5.6 and Sonnet 5.6 think least where the answer's limit
 asks for it, as their family does. A forced choice of a tool is refused for the models that refuse it and goes to the

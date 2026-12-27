@@ -235,7 +235,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             return new IntelligenceUsage
             {
                 InputTokens = input is { } asked ? (int)Math.Min(asked + spent.Input, int.MaxValue) : null,
-                OutputTokens = Count(usage, "output_tokens") is { } answered ? (int)Math.Min(answered + spent.Output, int.MaxValue) : null, CachedInputTokens = read
+                OutputTokens = Count(usage, "output_tokens") is { } answered ? (int)Math.Min(answered + spent.Output, int.MaxValue) : null, CachedInputTokens = read,
+                ReasoningTokens = ConversationWireAnthropic.Thought(usage)
             };
         }
 

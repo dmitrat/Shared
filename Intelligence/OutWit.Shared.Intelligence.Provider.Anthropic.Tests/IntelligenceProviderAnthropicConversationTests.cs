@@ -87,7 +87,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
                         new { type = "tool_use", id = "toolu_a", name = "weather", input = new { city = "Haifa" } },
                         new { type = "tool_use", id = "toolu_b", name = "weather", input = new { city = "Acre" } }
                     },
-                    usage = new { input_tokens = 50, output_tokens = 20, cache_read_input_tokens = 10 }
+                    usage = new { input_tokens = 50, output_tokens = 20, cache_read_input_tokens = 10, output_tokens_details = new { thinking_tokens = 7 } }
                 })
             };
 
@@ -100,7 +100,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
                 Assert.That(response.Message.ToolCalls.Select(item => (item.CallId, item.Arguments)), Is.EqualTo(new[] { ("toolu_a", """{"city":"Haifa"}"""), ("toolu_b", """{"city":"Acre"}""") }));
                 Assert.That(response.Message.ContinuationProvider, Is.EqualTo("anthropic"));
                 Assert.That(response.Message.Continuation, Does.Contain("sig-2"));
-                Assert.That((response.Usage.InputTokens, response.Usage.CachedInputTokens, response.Usage.ReasoningTokens), Is.EqualTo(((int?)60, (int?)10, (int?)null)), "every input token, the cached ones too");
+                Assert.That((response.Usage.InputTokens, response.Usage.CachedInputTokens, response.Usage.ReasoningTokens), Is.EqualTo(((int?)60, (int?)10, (int?)7)), "every input token, the cached ones too");
             });
         }
 

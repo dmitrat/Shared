@@ -47,6 +47,7 @@ namespace OutWit.Shared.Intelligence.Agent
             var isService = options.Provider.Capabilities.StateOf(IntelligenceCapability.DeferredTools) == IntelligenceCapabilityState.Supported;
             m_isServiceSearching = deferred.Count > 0 && isService;
             m_isSearching = deferred.Count > 0 && !isService;
+            SearchRule = deferred.Count > 0 ? IntelligenceAgentSearch.Rule(deferred, isService) : null;
 
             var told = tools.Where(tool => !tool.IsDeferred || m_isServiceSearching).Select(Declared).ToList();
             if (options.Questions is not null)
@@ -186,9 +187,9 @@ namespace OutWit.Shared.Intelligence.Agent
         #region Properties
 
         /// <summary>
-        /// Whether the session has a tool of its own that finds the deferred ones.
+        /// What the instructions say of the deferred tools, the same in every request of the session; null when there are none.
         /// </summary>
-        public bool IsSearching => m_isSearching;
+        public string? SearchRule { get; }
 
         #endregion
     }

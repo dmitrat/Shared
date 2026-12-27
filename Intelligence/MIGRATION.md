@@ -1,8 +1,9 @@
 # Moving to Shared.Intelligence 3.x
 
-## From 3.2 to 3.3: conversations are kept, turns say why they ended
+## From 3.1 to 3.3: conversations are kept, turns say why they ended
 
-Everything is added; nothing needs to be rewritten. What a host may notice:
+There was no 3.2. Nothing needs to be rewritten. One thing a host relied on is different, the history, and has a part of its own
+below; everything else is added. What a host may notice:
 
 - **Claude's prompt cache is on.** Conversations ask Claude to keep the tools, the instructions and the messages so far:
   the first request writes them at a quarter more than plain input, the later ones read them at a tenth or less. A host
@@ -40,15 +41,14 @@ Everything is added; nothing needs to be rewritten. What a host may notice:
 - **The text of `IntelligenceMessageJson` is a promise.** What a version writes, every later one reads; its tests hold a
   text of the first format that never changes.
 
-`OutWit.Shared.Intelligence.Provider.OpenAI` and `OutWit.Shared.Intelligence.Tools` go from 3.1 to 3.3: they had no 3.2. The
-packages work together in any mix that resolves to `Providers` 3.3; the agent needs `Tools` 3.3.
+The packages work together in any mix that resolves to `Providers` 3.3; the agent needs `Tools` 3.3.
 
-## From 3.1 to 3.2: the history is only added to
+### The history is only added to
 
 3.1 took the application's state out of a turn's words once the turn was over, on purpose, and its README said so.
 Claude's latest models refuse that: they hold their thinking to every message before it, so the second turn of a
-conversation with a context provider failed on them with HTTP 400. In 3.2 nothing that was sent changes. Nothing needs
-to be rewritten; a host meets this:
+conversation with a context provider failed on them with HTTP 400. In 3.3 nothing that was sent changes. A host meets
+this:
 
 - `IIntelligenceAgentSession.Transcript` holds the application's state where it was said, as a text part with
   `IsContext` set. A host that shows the conversation takes `IntelligenceMessage.Words`, which leaves it out;

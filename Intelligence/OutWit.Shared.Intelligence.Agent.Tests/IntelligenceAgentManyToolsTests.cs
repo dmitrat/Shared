@@ -197,6 +197,10 @@ public sealed class IntelligenceAgentManyToolsTests : IntelligenceAgentTestsBase
                 Is.EqualTo(new[] { ("events_list", true), ("events_select_next", true), ("report_create", true), ("theme_set", true), ("weather", false) }), "no search of the session's own");
             Assert.That(model.Requests[1].Tools.Skip(5).Select(tool => (tool.Name, tool.IsDeferred)), Is.EqualTo(new[] { ("route_plan", true) }),
                 "a deferred one may join a conversation, one told at once may not");
+            Assert.That(model.Requests[0].Instructions, Does.Contain("Most of the application's tools are not listed, for: events, reports. When none of yours does what the person asks, search for one first"),
+                "the service's search says nothing of what the application has");
+            Assert.That(model.Requests[0].Instructions, Does.Contain("Search in the language the tools are named in").And.Not.Contain("tools_find"));
+            Assert.That(model.Requests.Select(request => request.Instructions).Distinct().Count(), Is.EqualTo(1), "a tool that joins changes nothing the thinking is held to");
             Assert.That(Ran, Is.EqualTo(new[] { "route_plan" }));
         });
     }
@@ -227,7 +231,7 @@ public sealed class IntelligenceAgentManyToolsTests : IntelligenceAgentTestsBase
         await RunAsync(session, "Hello");
 
         Assert.That(Told(model.Requests[0]), Is.EqualTo(new[] { "weather" }));
-        Assert.That(model.Requests[0].Instructions, Does.Not.Contain("tools_find"));
+        Assert.That(model.Requests[0].Instructions, Does.Not.Contain("tools_find").And.Not.Contain("not listed"));
     }
 
     #endregion

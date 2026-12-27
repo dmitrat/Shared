@@ -149,7 +149,8 @@ is not told to the model until the model looks for it; `Group` says what it belo
 in most conversations as they are.
 
 - **A service that searches itself** (Claude: `IntelligenceCapability.DeferredTools`) is given the deferred tools marked,
-  and nothing else changes for the host: what Claude searched and found is kept on its message and given back.
+  and the instructions say that there are more, for which groups, and to search in the language of their names. What
+  Claude searched and found is kept on its message and given back.
 - **Everywhere else** the session offers a tool of its own, `tools_find` (`IntelligenceAgentRuntime.FIND_TOOLS`), and one
   line in the instructions that says when to call it. It ranks the tools by the words of their names, titles, groups and
   descriptions; those found are told from the next request on, after the others. Its calls come as events like any
@@ -163,7 +164,8 @@ in most conversations as they are.
 
 Two local models with 47 tools, five requests each (Gemma 4 12B, Qwen 3 4B): both made every call right with the tools
 deferred, as they did with all of them told, on a quarter to a half of the input tokens. A model that thinks before it
-searches needs room for it in `MaximumOutputTokens`.
+searches needs room for it in `MaximumOutputTokens`. Claude Haiku 5.5 with its own search made the same five requests, one
+of them in Russian, three times over, alone and three in one conversation: every call was right, after one search each.
 
 ## The host's look at an answer (3.3.0)
 
@@ -262,11 +264,9 @@ approval request.
 
 A conversation can be kept and opened again, a turn says why it ended in a code, a host can look at an answer before the
 turn ends with it, the model can ask the person, a tool may take long or answer with an image, the application may begin a turn, words
-may be said while one runs, a conversation may grow longer than its model takes, and an application may have many tools, as above. Nothing a host wrote for 3.2 has to change.
+may be said while one runs, a conversation may grow longer than its model takes, and an application may have many tools, as above.
 
-## 3.2.0
-
-The history is only added to, as above. Before, the application's state went with a turn's words in that turn's requests
+The history is only added to, as above. In 3.1 the application's state went with a turn's words in that turn's requests
 and was taken out of them afterwards, and the tools were read anew for every request: from the second turn on, a model
 that thinks and holds its thinking to what came before it refused the conversation. What a host sees of it:
 [MIGRATION.md](https://github.com/dmitrat/Shared/blob/main/Intelligence/MIGRATION.md).

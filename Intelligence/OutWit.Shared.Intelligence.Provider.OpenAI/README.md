@@ -73,8 +73,7 @@ The provider, its factory and its plugin stay in this package's root namespace; 
 
 ## 3.3.0
 
-The models and the reasons, as above; there was no 3.2 of this package. OpenAI's own cache needs no marks and is counted
-as before.
+The models and the reasons, as above. OpenAI's own cache needs no marks and is counted as before.
 
 ## 3.1.0
 

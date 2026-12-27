@@ -191,7 +191,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 Usage = new IntelligenceUsage
                 {
                     InputTokens = Tokens(usage.InputTokens + (usage.CacheReadInputTokens ?? 0) + (usage.CacheCreationInputTokens ?? 0) + spent.Input),
-                    OutputTokens = Tokens(usage.OutputTokens + spent.Output), CachedInputTokens = usage.CacheReadInputTokens is { } cached ? Tokens(cached) : null
+                    OutputTokens = Tokens(usage.OutputTokens + spent.Output), CachedInputTokens = usage.CacheReadInputTokens is { } cached ? Tokens(cached) : null,
+                    ReasoningTokens = Thought(counts)
                 }
             };
         }
@@ -237,6 +238,19 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             {
                 return holder.TryGetProperty(name, out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt64(out var tokens) && tokens > 0 ? tokens : 0;
             }
+        }
+
+        /// <summary>
+        /// The tokens of an answer that went into thinking.
+        /// </summary>
+        /// <param name="usage">The answer's usage.</param>
+        /// <returns>The tokens, which the answer's own count includes; null where the service did not say.</returns>
+        public static int? Thought(JsonElement usage)
+        {
+            return usage.ValueKind == JsonValueKind.Object && usage.TryGetProperty("output_tokens_details", out var details) && details.ValueKind == JsonValueKind.Object
+                   && details.TryGetProperty("thinking_tokens", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var tokens) && tokens >= 0
+                ? tokens
+                : null;
         }
 
         /// <summary>

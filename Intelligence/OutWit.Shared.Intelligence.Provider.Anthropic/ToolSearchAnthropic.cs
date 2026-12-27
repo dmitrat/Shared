@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using OutWit.Shared.Intelligence.Providers.Model;
 
 namespace OutWit.Shared.Intelligence.Provider.Anthropic
@@ -29,6 +30,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         private const string TOOL_NAME = "tool_search_tool_bm25";
 
         private const string REFERENCES = "tool_references";
+
+        // Where one word of a tool's name ends and the next begins: "report_rename", "report-rename", "reportRename".
+        private static readonly Regex WORDS = new("[_\\-]+|(?<=[a-z0-9])(?=[A-Z])", RegexOptions.CultureInvariant);
 
         #endregion
 
@@ -63,6 +67,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             foreach (var tool in isUsed ? request.Tools.Where(tool => tool.IsDeferred) : [])
             {
                 var deferred = Tool(tool);
+                deferred["description"] = Findable(tool);
                 deferred["defer_loading"] = true;
                 tools.Add(deferred);
             }
@@ -86,7 +91,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 return;
 
             var isUsed = IsUsed(request, model);
-            var names = request.Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
+            // The search names itself among what it found when nothing else fits, and that goes back like the rest.
+            var names = request.Tools.Select(tool => tool.Name).Append(TOOL_NAME).ToHashSet(StringComparer.Ordinal);
             var asked = blocks.Where(item => Text(item.Block, "type") == USE).Select(item => Text(item.Block, "id")).ToHashSet();
             var found = blocks.Where(item => Text(item.Block, "type") == RESULT).Select(item => Text(item.Block, "tool_use_id")).ToHashSet();
             foreach (var (content, block) in blocks)
@@ -116,6 +122,14 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         private static JsonObject Tool(IntelligenceToolDeclaration tool)
         {
             return new JsonObject { ["name"] = tool.Name, ["description"] = tool.Description, ["input_schema"] = JsonNode.Parse(tool.InputSchema) };
+        }
+
+        // Claude's search takes a tool's name for one word, so "rename" does not find report_rename: its words stand after what
+        // the tool does.
+        private static string Findable(IntelligenceToolDeclaration tool)
+        {
+            var words = WORDS.Split(tool.Name).Where(word => word.Length > 0).ToArray();
+            return words.Length < 2 ? tool.Description : $"{tool.Description} ({string.Join(" ", words).ToLowerInvariant()})".TrimStart();
         }
 
         private static string? Text(JsonObject block, string name)

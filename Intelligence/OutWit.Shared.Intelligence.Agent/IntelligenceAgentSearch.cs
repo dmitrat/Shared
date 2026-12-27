@@ -30,6 +30,15 @@ namespace OutWit.Shared.Intelligence.Agent
             "required":["words"],"additionalProperties":false}
             """;
 
+        // A small model heeds the instructions more than what a tool says of itself.
+        private const string OWN_RULE =
+            $"Most of the application's tools are not listed. When none of yours does what the person asks, call {IntelligenceAgentRuntime.FIND_TOOLS} first: before you answer, and before you ask them for anything.";
+
+        // The search of a service says nothing of the application: not what its tools are for, nor in which language they are described.
+        private const string SERVICE_RULE =
+            "Most of the application's tools are not listed{0}. When none of yours does what the person asks, search for one first: before you answer, and before you ask them for anything. "
+            + "Search in the language the tools are named in, whichever the person speaks. Only when nothing found does it, search once more in other words before you say that there is none.";
+
         private const string FOUND = "tools";
 
         private const string OTHERS = "others";
@@ -74,12 +83,22 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <returns>The tool.</returns>
         public static IntelligenceToolDeclaration Tool(IReadOnlyList<IntelligenceToolDefinition> tools)
         {
-            var groups = Groups(tools);
             return new IntelligenceToolDeclaration
             {
                 Name = IntelligenceAgentRuntime.FIND_TOOLS, InputSchema = CHECKED.Json,
-                Description = string.Format(CultureInfo.InvariantCulture, DESCRIPTION, tools.Count, groups.Count == 0 ? string.Empty : ", for: " + string.Join(", ", groups))
+                Description = string.Format(CultureInfo.InvariantCulture, DESCRIPTION, tools.Count, For(tools))
             };
+        }
+
+        /// <summary>
+        /// What the instructions say of the tools the model is not told of.
+        /// </summary>
+        /// <param name="tools">The tools there are to find when the session opens: their groups are named.</param>
+        /// <param name="isService">Whether the service searches itself.</param>
+        /// <returns>The rule.</returns>
+        public static string Rule(IReadOnlyList<IntelligenceToolDefinition> tools, bool isService)
+        {
+            return isService ? string.Format(CultureInfo.InvariantCulture, SERVICE_RULE, For(tools)) : OWN_RULE;
         }
 
         /// <summary>
@@ -195,6 +214,12 @@ namespace OutWit.Shared.Intelligence.Agent
 
                 from = -1;
             }
+        }
+
+        private static string For(IReadOnlyList<IntelligenceToolDefinition> tools)
+        {
+            var groups = Groups(tools);
+            return groups.Count == 0 ? string.Empty : ", for: " + string.Join(", ", groups);
         }
 
         private static List<string> Groups(IReadOnlyList<IntelligenceToolDefinition> tools)

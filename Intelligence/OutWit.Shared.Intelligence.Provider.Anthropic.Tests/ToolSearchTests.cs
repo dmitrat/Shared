@@ -48,11 +48,30 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
                 Assert.That(tools[1].GetProperty("type").GetString(), Is.EqualTo("tool_search_tool_bm25_20251119"));
                 Assert.That(tools[0].TryGetProperty("defer_loading", out _), Is.False);
                 Assert.That(tools[2].GetProperty("defer_loading").GetBoolean() && tools[3].GetProperty("defer_loading").GetBoolean(), Is.True);
-                Assert.That(tools[2].GetProperty("description").GetString(), Is.EqualTo("The events_next."), "the service searches in the words of each");
+                Assert.That(tools[2].GetProperty("description").GetString(), Is.EqualTo("The events_next. (events next)"), "the service searches in the words of each");
+                Assert.That(tools[0].GetProperty("description").GetString(), Is.EqualTo("The weather."));
                 Assert.That(tools[1].TryGetProperty("cache_control", out _), Is.EqualTo(instructions.Length == 0), "a mark on a deferred tool is refused");
                 Assert.That(tools[2].TryGetProperty("cache_control", out _) || tools[3].TryGetProperty("cache_control", out _), Is.False);
                 Assert.That(handler.Beta, Is.Empty);
             });
+        }
+
+        // Asked for "rename", the service did not find report_rename by its name (2026-12-27): it takes the name for one word.
+        [TestCase("report_rename", "Gives it another name.", "Gives it another name. (report rename)")]
+        [TestCase("report-rename", "Gives it another name.", "Gives it another name. (report rename)")]
+        [TestCase("reportRename", "Gives it another name.", "Gives it another name. (report rename)")]
+        [TestCase("report_rename", "", "(report rename)")]
+        [TestCase("rename", "Gives it another name.", "Gives it another name.")]
+        public async Task ADeferredToolIsFoundByTheWordsOfItsNameTest(string name, string description, string told)
+        {
+            var handler = new HttpMessageHandlerFixture { RawResponse = ANSWER };
+            var request = Turn([IntelligenceMessage.User("Hi")]);
+            request.Tools = [new IntelligenceToolDeclaration { Name = name, Description = description, IsDeferred = true }];
+
+            await Provider(handler).ConverseAsync(request);
+
+            Assert.That(JsonDocument.Parse(handler.RequestJson).RootElement.GetProperty("tools")[1].GetProperty("description").GetString(), Is.EqualTo(told));
+            Assert.That(request.Tools[0].Description, Is.EqualTo(description), "the caller's own stays as it is");
         }
 
         [Test]
@@ -137,7 +156,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
                     data: {"type":"content_block_stop","index":3}
 
                     event: message_delta
-                    data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":17}}
+                    data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":17,"output_tokens_details":{"thinking_tokens":5}}}
 
                     event: message_stop
                     data: {"type":"message_stop"}
@@ -155,6 +174,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
             await Provider(handler).ConverseAsync(Turn([IntelligenceMessage.User("Next"), response.Message, IntelligenceMessage.Tools(new IntelligenceToolResultPart("toolu_1", "{}"))]));
 
             Assert.That(events.Count(item => item.Kind == IntelligenceStreamEventKind.ToolCallStarted), Is.EqualTo(1), "the search is not told as a call");
+            Assert.That((response.Usage!.OutputTokens, response.Usage.ReasoningTokens), Is.EqualTo(((int?)17, (int?)5)));
             Assert.That(JsonNode.DeepEquals(Said(handler), JsonNode.Parse($$"""[{"type":"text","text":"Let me look."},{{USE}},{{FOUND}},{{CALL}}]""")), Is.True);
         }
 
@@ -195,6 +215,18 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
 
             Assert.That(handler.RequestJson, Does.Contain("srvtoolu_1").And.Not.Contain("map_open"), "the service refuses a name it does not know");
             Assert.That(request.Messages[1].Continuation, Does.Contain("map_open"), "the conversation itself keeps it");
+        }
+
+        [Test]
+        public async Task ASearchThatFoundItselfGoesBackAsItCameTest()
+        {
+            // The service names its own search when nothing else has the words, and refused the thinking after it once that was left out (2026-12-27).
+            var handler = new HttpMessageHandlerFixture { RawResponse = ANSWER };
+            var found = FOUND.Replace("map_open", "tool_search_tool_bm25");
+
+            await Provider(handler).ConverseAsync(Turn([IntelligenceMessage.User("Next"), Assistant($"[{Kept(0, USE)},{Kept(0, found)},{Kept(0, THINKING)}]", new IntelligenceTextPart("Found.")), IntelligenceMessage.User("Well?")]));
+
+            Assert.That(JsonNode.DeepEquals(Said(handler), JsonNode.Parse($$"""[{{USE}},{{found}},{{THINKING}},{"type":"text","text":"Found."}]""")), Is.True);
         }
 
         [TestCase("claude-sonnet-4-5", true)]
