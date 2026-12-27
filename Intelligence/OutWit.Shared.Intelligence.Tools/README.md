@@ -12,11 +12,11 @@ validation, the same policy and the same kinds of answer.
 | `IntelligenceToolDefinition` | what a tool is: its owner, name (1-64 of letters, digits, `_`, `-`), version, title, description, the canonical JSON schema of its arguments (and of its answer, when declared), what a call does: `Effect`, `DataClass`, `Affinity`, `Replay`, and (3.3.0) how long it may take (`MaximumTime`), what it belongs with (`Group`) and whether a model has to look for it first (`IsDeferred`, for one of many tools: `OutWit.Shared.Intelligence.Agent` says how) |
 | `IIntelligenceToolHandler` | what runs it; `IntelligenceToolHandlerJson` for the common shape, a function from the arguments to a JSON answer; `IntelligenceToolHandlerResult` (3.3.0) for an answer of several parts |
 | `IntelligenceToolContribution` | a definition and its handler, as an owner registers them |
-| `IIntelligenceToolRegistry` / `IntelligenceToolRegistry` | the tools, in the order they came, one to a name: a second tool of a name is refused (`IntelligenceToolCollisionException`) and never stands in for the first; `Register` returns a lease that retires the tool; `Snapshot` gives a catalog that never changes, with a revision (an entry keeps its own copy of the definition and gives out copies) |
+| `IIntelligenceToolRegistry` / `IntelligenceToolRegistry` | the tools, in the order they came, one to a name: a second tool of a name is refused (`IntelligenceToolCollisionException`) and never stands in for the first; `Register` returns a lease that retires the tool; `Snapshot` gives a catalog that never changes, with a revision (an entry keeps its own copy of the definition and gives out copies); `Changed` (3.3.0) is raised after every registration and retirement |
 | `IntelligenceToolSchema` | the gate: a call's arguments held to the schema before anything runs, refused in words that say which argument and why |
 | `IIntelligenceToolPolicy` | the host's decision about each call: `Allow`, `Deny` or `RequireApproval` (`IntelligenceToolPolicyAllowAll` allows all) |
 | `IIntelligenceToolDispatcher` / `IntelligenceToolDispatcher` | the one way a call reaches a tool: resolve, validate, decide, run, hold a declared answer to its schema. It fails closed: only `Allow` runs a call; a decision it does not know, or none, refuses it, and a fault of the registry or the policy is `Failed` with the code `dispatch-fault` |
-| `IntelligenceToolInvocation` | one call: what the caller sent (name, arguments, call id: untrusted) apart from what the host knows (origin, session, principal, progress: trusted) |
+| `IntelligenceToolInvocation` | one call: what the caller sent (name, arguments, call id, and since 3.3.0 the name the calling program gives itself, `Caller`: untrusted) apart from what the host knows (origin, session, principal, progress: trusted) |
 | `IntelligenceToolResult` | how the call ended (`Succeeded`, `Refused`, `InvalidArguments`, `NotAvailable`, `StaleContext`, `ApprovalRequired`, `Cancelled`, `Failed`, `OutcomeUnknown`), the answer's parts, a safe code and words |
 | `IntelligenceToolStep` | how far a long call has come: what it is at, and the share done where known |
 
@@ -129,6 +129,6 @@ new IntelligenceToolHandlerResult(async (call, ct) => IntelligenceToolResult.Suc
 
 ## What it does not do
 
-It runs no model, speaks no protocol and draws no user interface: those are the providers, an MCP adapter and the
-host's. It does not sandbox a handler: an installed module is trusted code. A tool's declared effect, data class and
+It runs no model, speaks no protocol and draws no user interface: those are the providers, the MCP server
+(`OutWit.Shared.Intelligence.Mcp`) and the host's. It does not sandbox a handler: an installed module is trusted code. A tool's declared effect, data class and
 affinity are declarations for the host's policy and dispatcher to act on, not permissions.

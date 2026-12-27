@@ -182,7 +182,7 @@ public class IntelligenceToolModelTests
     public void CallsSchemasAndCatalogsAreComparedByValueAndCopiedTest()
     {
         using var arguments = JsonDocument.Parse("""{ "spec": "a.json" }""");
-        var call = new IntelligenceToolInvocation("run", arguments.RootElement) { Origin = "test", SessionId = "s1" };
+        var call = new IntelligenceToolInvocation("run", arguments.RootElement) { Origin = "test", SessionId = "s1", Caller = "an agent" };
         var schema = new IntelligenceToolSchema("""{ "type": "object" }""");
         var registry = new IntelligenceToolRegistry();
         var contribution = new IntelligenceToolContribution(new IntelligenceToolDefinition { Name = "run" },
@@ -193,7 +193,9 @@ public class IntelligenceToolModelTests
         Assert.Multiple(() =>
         {
             Assert.That(call.Clone().Is(call), Is.True);
-            Assert.That(new IntelligenceToolInvocation("run", default) { InvocationId = call.InvocationId, Origin = "test", SessionId = "s1" }.Is(call), Is.False);
+            Assert.That(new IntelligenceToolInvocation("run", default) { InvocationId = call.InvocationId, Origin = "test", SessionId = "s1", Caller = "an agent" }.Is(call), Is.False);
+            Assert.That(call.Clone().Caller, Is.EqualTo("an agent"));
+            Assert.That(new IntelligenceToolInvocation("run", arguments.RootElement) { InvocationId = call.InvocationId, Origin = "test", SessionId = "s1" }.Is(call), Is.False, "who calls is a part of the call");
             Assert.That(schema.Clone().Is(schema), Is.True);
             Assert.That(new IntelligenceToolSchema("""{ "type": "object", "properties": { } }""").Is(schema), Is.False);
             Assert.That(contribution.Clone().Is(contribution), Is.True);

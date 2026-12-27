@@ -23,6 +23,7 @@ on:
           - OutWit.Shared.Intelligence.Provider.OpenAI
           - OutWit.Shared.Intelligence.Tools
           - OutWit.Shared.Intelligence.Agent
+          - OutWit.Shared.Intelligence.Mcp
       configuration:
         description: 'Build configuration'
         required: false

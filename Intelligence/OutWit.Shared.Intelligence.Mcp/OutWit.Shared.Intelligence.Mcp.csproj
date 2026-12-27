@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFrameworks>net11.0;net10.0;net9.0;net8.0</TargetFrameworks>
+		<Nullable>enable</Nullable>
+
+		<Version>3.3.0</Version>
+
+		<Description>An MCP server for OutWit applications: an agent outside the application calls the tools registered in it, through the host's dispatcher and policy, as an embedded agent does. Answers with JSON, words and images, progress, cancellation, notifications of a changed list of tools, approvals asked in the application's own window; and a way into an application that is already open: a short stdio process speaks with it over a named pipe only the same user can open, with no port.</Description>
+		<PackageTags>OutWit;Shared;Intelligence;MCP;ModelContextProtocol;AI;Agents;Tools</PackageTags>
+
+		<RepositoryUrl>https://github.com/dmitrat/Shared/tree/main/Intelligence/OutWit.Shared.Intelligence.Mcp</RepositoryUrl>
+
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
+		<PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
+	</ItemGroup>
+
+	<!-- The SDK asks for 10.0.13, which has known vulnerabilities (NU1903); .NET 10 and later bring their own. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0'">
+		<PackageReference Include="System.Text.Json" Version="10.0.16" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\OutWit.Shared.Intelligence.Agent\OutWit.Shared.Intelligence.Agent.csproj" />
+		<ProjectReference Include="..\OutWit.Shared.Intelligence.Tools\OutWit.Shared.Intelligence.Tools.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="OutWit.Shared.Intelligence.Mcp.Tests" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Include="LICENSE.txt" Pack="true" PackagePath="\" />
+		<None Include="NOTICE.txt" Pack="true" PackagePath="\" />
+		<None Include="README.md" Pack="true" PackagePath="\" />
+		<None Include="OutWit-logo.png" Pack="true" PackagePath="\" />
+	</ItemGroup>
+
+</Project>

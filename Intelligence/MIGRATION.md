@@ -28,6 +28,10 @@ Everything is added; nothing needs to be rewritten. What a host may notice:
 - **A tool may wait until it is looked for.** `IntelligenceToolDefinition.IsDeferred` and `Group` are new; with no deferred
   tool nothing changes. With one, a session offers a tool of its own, `tools_find`, unless the model's service searches
   itself: the application may offer none of that name.
+- **Agents outside the application** have a package of their own, `OutWit.Shared.Intelligence.Mcp`: an MCP server over the
+  registry and the dispatcher, and the way into a window that is open. `IIntelligenceToolRegistry.Changed`,
+  `IntelligenceToolInvocation.Caller` and `IntelligenceApprovalRequest.Origin` and `.Caller` are new. A registry of a host's own
+  goes on compiling and working without the event; the clients of the server are then not told of a list that changed.
 - `RunTurnAsync(new("..."))` no longer says which turn it means: name `IntelligenceUserTurn`.
 - A null turn is refused by `RunTurnAsync` itself, not by the first event asked of it.
 - **Ollama has a provider of its own**, `OutWit.Shared.Intelligence.Provider.Ollama` (key `ollama`). A connection to it

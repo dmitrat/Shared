@@ -11,6 +11,17 @@ namespace OutWit.Shared.Intelligence.Tools.Interfaces
     public interface IIntelligenceToolRegistry
     {
         /// <summary>
+        /// Raised after a tool was registered or retired, on the thread that did it: <see cref="Snapshot"/> gives the tools
+        /// there are now. For a front that lists them, which returns at once. A registry of a host's own that does not raise it
+        /// leaves such a front with the list it read.
+        /// </summary>
+        event EventHandler? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        /// <summary>
         /// Registers a tool.
         /// </summary>
         /// <param name="contribution">The tool and its handler.</param>

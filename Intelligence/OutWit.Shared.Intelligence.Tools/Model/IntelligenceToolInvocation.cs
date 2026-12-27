@@ -65,7 +65,7 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         {
             return new IntelligenceToolInvocation(Name, arguments)
             {
-                CallId = CallId, InvocationId = InvocationId, Origin = Origin, SessionId = SessionId, Principal = Principal, Approval = Approval?.Clone(),
+                CallId = CallId, InvocationId = InvocationId, Origin = Origin, SessionId = SessionId, Principal = Principal, Caller = Caller, Approval = Approval?.Clone(),
                 Progress = progress, PersonTime = personTime
             };
         }
@@ -82,7 +82,8 @@ namespace OutWit.Shared.Intelligence.Tools.Model
                    (Arguments.ValueKind == JsonValueKind.Undefined || string.Equals(Arguments.GetRawText(), other.Arguments.GetRawText(), StringComparison.Ordinal)) &&
                    string.Equals(CallId, other.CallId, StringComparison.Ordinal) && InvocationId == other.InvocationId &&
                    string.Equals(Origin, other.Origin, StringComparison.Ordinal) && string.Equals(SessionId, other.SessionId, StringComparison.Ordinal) &&
-                   string.Equals(Principal, other.Principal, StringComparison.Ordinal) && Approval.Check(other.Approval) && ReferenceEquals(Progress, other.Progress) &&
+                   string.Equals(Principal, other.Principal, StringComparison.Ordinal) && string.Equals(Caller, other.Caller, StringComparison.Ordinal) &&
+                   Approval.Check(other.Approval) && ReferenceEquals(Progress, other.Progress) &&
                    ReferenceEquals(PersonTime, other.PersonTime);
         }
 
@@ -130,6 +131,12 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         /// Who the call is made for, as the host knows them; null when the host has no principal.
         /// </summary>
         public string? Principal { get; init; }
+
+        /// <summary>
+        /// The program outside the application that makes the call, by the name it gives itself (untrusted: for words and a log,
+        /// never the ground of a permission); null for a call from inside.
+        /// </summary>
+        public string? Caller { get; init; }
 
         /// <summary>
         /// A person's approval of this very call, set by the host after its approval workflow; null when none was asked.

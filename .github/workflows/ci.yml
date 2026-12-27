@@ -132,6 +132,11 @@ jobs:
               - 'Intelligence/Clock/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Providers/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Tools/**'
+            OutWit.Shared.Intelligence.Mcp:
+              - 'Intelligence/OutWit.Shared.Intelligence.Mcp/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Mcp.Tests/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Agent/**'
+              - 'Intelligence/OutWit.Shared.Intelligence.Tools/**'
 
   run-tests:
     name: Test ${{ matrix.project }}

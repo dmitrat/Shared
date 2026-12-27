@@ -36,6 +36,7 @@ on:
           - OutWit.Shared.Intelligence.Provider.OpenAI
           - OutWit.Shared.Intelligence.Tools
           - OutWit.Shared.Intelligence.Agent
+          - OutWit.Shared.Intelligence.Mcp
           - OutWit.Shared.Blazor.Shell
 
 permissions:

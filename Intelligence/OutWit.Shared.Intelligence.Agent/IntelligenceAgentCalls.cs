@@ -194,7 +194,7 @@ namespace OutWit.Shared.Intelligence.Agent
             if (result.Status != IntelligenceToolStatus.ApprovalRequired || m_options.Approvals is null)
                 return result;
 
-            var proposal = new IntelligenceApprovalRequest { SessionId = m_sessionId, CallId = call.CallId, ToolName = call.Name, Arguments = call.Arguments, Reason = result.Message };
+            var proposal = new IntelligenceApprovalRequest { SessionId = m_sessionId, CallId = call.CallId, ToolName = call.Name, Arguments = call.Arguments, Reason = result.Message, Origin = m_options.Origin };
             m_events.Tell(IntelligenceAgentEventKind.ApprovalRequested, call, proposal.Reason);
 
             // A person's time is theirs: the turn's clock stands while they decide; the turn can still be cancelled.
