@@ -47,6 +47,17 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
             Assert.That((error!.Code, error.IsContextFull, error.Message), Is.EqualTo((IntelligenceTransportErrorCode.Rejected, isFull, "The model service did not complete the request.")));
         }
 
+        [TestCase(HttpStatusCode.NotFound, """{"error":{"message":"The model `gpt-9` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}""", true)]
+        [TestCase(HttpStatusCode.NotFound, """{"error":{"message":"model 'gemma4:31b' not found","type":"not_found_error"}}""", true)]
+        [TestCase(HttpStatusCode.NotFound, "404 page not found", false)]
+        [TestCase(HttpStatusCode.BadRequest, """{"error":{"message":"unknown parameter"}}""", false)]
+        public void AModelTheServiceDoesNotHaveIsToldApartTest(HttpStatusCode status, string body, bool isMissing)
+        {
+            var error = Assert.ThrowsAsync<IntelligenceTransportException>(async () => await Provider(new ChatServerFixture().Then(status, body), LOCAL).ConverseAsync(Turn()));
+
+            Assert.That((error!.Code, error.IsModelMissing), Is.EqualTo((IntelligenceTransportErrorCode.Rejected, isMissing)));
+        }
+
         [Test]
         public void AConversationThatDoesNotFitIsNotAskedWithLessEffortTest()
         {

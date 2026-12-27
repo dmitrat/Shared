@@ -17,7 +17,7 @@ namespace OutWit.Shared.Intelligence.Providers.Tests.Model
         {
             var model = new IntelligenceModelInfo
             {
-                Id = "m", DisplayName = "M", ContextTokens = 8192, MaximumOutputTokens = 1000, SizeBytes = 5, IsLoaded = true,
+                Id = "m", DisplayName = "M", ContextTokens = 8192, MaximumOutputTokens = 1000, SizeBytes = 5, IsLoaded = true, IsRemote = false,
                 Capabilities = new IntelligenceCapabilities().With(IntelligenceCapability.VisionInput, IntelligenceCapabilityState.Supported, IntelligenceCapabilitySource.EndpointReported)
             };
             var list = IntelligenceModelList.Of([model]);
@@ -79,6 +79,23 @@ namespace OutWit.Shared.Intelligence.Providers.Tests.Model
                 Assert.That(new IntelligenceConnection { BaseUrl = "ftp://x", ModelId = "m" }.ServiceProblem(), Does.Contain("base URL"));
                 Assert.That(connection.Clone().Is(connection), Is.True);
                 Assert.That(new IntelligenceConnection().Is(connection), Is.False);
+            });
+        }
+
+        [Test]
+        public void AConnectionSaysHowAServerLoadsItsModelTest()
+        {
+            var connection = new IntelligenceConnection { ModelId = "m", ContextTokens = 32768, KeepLoaded = Timeout.InfiniteTimeSpan };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(connection.Problem(), Is.Null);
+                Assert.That(connection.Clone().Is(connection), Is.True);
+                Assert.That(new IntelligenceConnection { ModelId = "m", ContextTokens = 4096, KeepLoaded = Timeout.InfiniteTimeSpan }.Is(connection), Is.False);
+                Assert.That(new IntelligenceConnection { ModelId = "m", ContextTokens = 32768 }.Is(connection), Is.False);
+                Assert.That(new IntelligenceConnection { ModelId = "m", ContextTokens = 0 }.Problem(), Does.Contain("context"));
+                Assert.That(new IntelligenceConnection { ModelId = "m", KeepLoaded = TimeSpan.FromSeconds(-5) }.Problem(), Does.Contain("kept loaded"));
+                Assert.That(new IntelligenceConnection { ModelId = "m", KeepLoaded = TimeSpan.Zero }.Problem(), Is.Null);
             });
         }
 

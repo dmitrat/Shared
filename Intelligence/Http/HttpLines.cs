@@ -4,13 +4,13 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace OutWit.Shared.Intelligence.Provider.OpenAI
+namespace OutWit.Shared.Intelligence.Http
 {
     /// <summary>
-    /// The lines of a server-sent event stream, each ended by a line feed, a carriage return or both, as the format
-    /// allows. A line longer than its bound is refused while it is read, never held whole first.
+    /// The lines of a streamed answer (server-sent events, or JSON a line each), each ended by a line feed, a carriage
+    /// return or both, as the formats allow. A line longer than its bound is refused while it is read, never held whole first.
     /// </summary>
-    internal sealed class StreamLinesOpenAI
+    internal sealed class HttpLines
     {
         #region Constants
 
@@ -43,7 +43,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         /// </summary>
         /// <param name="reader">The text.</param>
         /// <param name="maximumLength">The most characters a line may have.</param>
-        public StreamLinesOpenAI(TextReader reader, int maximumLength)
+        public HttpLines(TextReader reader, int maximumLength)
         {
             m_reader = reader;
             m_maximumLength = maximumLength;

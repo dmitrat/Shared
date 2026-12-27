@@ -52,12 +52,18 @@ namespace OutWit.Shared.Intelligence.Agent
             var ending = exception switch
             {
                 { IsContextFull: true } => IntelligenceTurnEnding.ContextFull,
+                { IsModelMissing: true } => IntelligenceTurnEnding.ModelMissing,
                 { Code: IntelligenceTransportErrorCode.Throttled } or { StatusCode: PAYMENT_REQUIRED } => IntelligenceTurnEnding.LimitReached,
                 { Code: IntelligenceTransportErrorCode.AccessDenied or IntelligenceTransportErrorCode.NotConfigured } => IntelligenceTurnEnding.KeyRefused,
                 { Code: IntelligenceTransportErrorCode.Unavailable or IntelligenceTransportErrorCode.Network or IntelligenceTransportErrorCode.Timeout } => IntelligenceTurnEnding.Unreachable,
                 _ => IntelligenceTurnEnding.Failed
             };
-            var words = ending == IntelligenceTurnEnding.ContextFull ? "the conversation no longer fits the model's context" : $"the model could not be reached ({exception.Code})";
+            var words = ending switch
+            {
+                IntelligenceTurnEnding.ContextFull => "the conversation no longer fits the model's context",
+                IntelligenceTurnEnding.ModelMissing => "the service does not have the model",
+                _ => $"the model could not be reached ({exception.Code})"
+            };
             return new IntelligenceAgentEnding(ending, words) { TransportError = exception.Code, RetryAfter = exception.RetryAfter };
         }
 

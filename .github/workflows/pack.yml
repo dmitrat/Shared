@@ -32,6 +32,7 @@ on:
           - OutWit.Shared.Secrets.Desktop
           - OutWit.Shared.Intelligence.Providers
           - OutWit.Shared.Intelligence.Provider.Anthropic
+          - OutWit.Shared.Intelligence.Provider.Ollama
           - OutWit.Shared.Intelligence.Provider.OpenAI
           - OutWit.Shared.Intelligence.Tools
           - OutWit.Shared.Intelligence.Agent

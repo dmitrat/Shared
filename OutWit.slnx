@@ -57,7 +57,9 @@
   <Folder Name="/Intelligence/">
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Provider.Anthropic.Tests/OutWit.Shared.Intelligence.Provider.Anthropic.Tests.csproj" />
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Provider.Anthropic/OutWit.Shared.Intelligence.Provider.Anthropic.csproj" />
+    <Project Path="Intelligence/OutWit.Shared.Intelligence.Provider.Ollama.Tests/OutWit.Shared.Intelligence.Provider.Ollama.Tests.csproj" />
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Provider.OpenAI.Tests/OutWit.Shared.Intelligence.Provider.OpenAI.Tests.csproj" />
+    <Project Path="Intelligence/OutWit.Shared.Intelligence.Provider.Ollama/OutWit.Shared.Intelligence.Provider.Ollama.csproj" />
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Provider.OpenAI/OutWit.Shared.Intelligence.Provider.OpenAI.csproj" />
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Providers.Tests/OutWit.Shared.Intelligence.Providers.Tests.csproj" />
     <Project Path="Intelligence/OutWit.Shared.Intelligence.Providers/OutWit.Shared.Intelligence.Providers.csproj" />

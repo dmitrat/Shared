@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OutWit.Shared.Intelligence.Http;
 using OutWit.Shared.Intelligence.Providers;
 using OutWit.Shared.Intelligence.Providers.Exceptions;
 using OutWit.Shared.Intelligence.Providers.Interfaces;
@@ -58,7 +59,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         /// <summary>
         /// The longest wait a service's Retry-After may ask for before a retry.
         /// </summary>
-        public static readonly TimeSpan MAXIMUM_RETRY_AFTER = TimeSpan.FromSeconds(30);
+        public static readonly TimeSpan MAXIMUM_RETRY_AFTER = HttpTransport.MAXIMUM_RETRY_AFTER;
 
         // OpenAI's own service takes the output limit as max_completion_tokens (newer models refuse max_tokens);
         // the servers that copy its protocol take max_tokens.

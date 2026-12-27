@@ -1,3 +1,5 @@
+using OutWit.Shared.Intelligence.Http;
+
 namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
 {
     /// <summary>
@@ -5,14 +7,14 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
     /// a line over its bound is refused.
     /// </summary>
     [TestFixture]
-    public sealed class StreamLinesOpenAITests
+    public sealed class HttpLinesTests
     {
         #region Line Tests
 
         [Test]
         public async Task EveryEndTheFormatAllowsEndsALineTest()
         {
-            var lines = new StreamLinesOpenAI(new StringReader("one\r\ntwo\rthree\n\nlast"), 100);
+            var lines = new HttpLines(new StringReader("one\r\ntwo\rthree\n\nlast"), 100);
 
             var read = new List<string?>();
             for (var line = await lines.ReadLineAsync(CancellationToken.None); line is not null; line = await lines.ReadLineAsync(CancellationToken.None))
@@ -24,7 +26,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
         [Test]
         public void ALineOverItsBoundIsRefusedTest()
         {
-            var lines = new StreamLinesOpenAI(new StringReader(new string('x', 101) + "\n"), 100);
+            var lines = new HttpLines(new StringReader(new string('x', 101) + "\n"), 100);
 
             Assert.That(async () => await lines.ReadLineAsync(CancellationToken.None), Throws.TypeOf<InvalidDataException>());
         }

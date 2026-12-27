@@ -73,7 +73,8 @@ and its capabilities as the service reports them (`EndpointReported`); what the 
 model's family.
 
 **Why there was no answer (3.3.0).** A limit says how long to wait where Claude did (`RetryAfter`); a conversation longer
-than the model takes says so (`IsContextFull`), and an answer that filled the context ends as `ContextFull`.
+than the model takes says so (`IsContextFull`), and an answer that filled the context ends as `ContextFull`;
+a model Claude does not know says so (`IsModelMissing`).
 
 ## Namespaces (3.0.0)
 

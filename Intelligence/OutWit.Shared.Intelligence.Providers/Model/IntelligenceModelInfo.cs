@@ -18,7 +18,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             return modelBase is IntelligenceModelInfo other && string.Equals(Id, other.Id, StringComparison.Ordinal) &&
                    string.Equals(DisplayName, other.DisplayName, StringComparison.Ordinal) && ContextTokens == other.ContextTokens &&
                    MaximumOutputTokens == other.MaximumOutputTokens && Capabilities.Is(other.Capabilities, tolerance) && SizeBytes == other.SizeBytes &&
-                   IsLoaded == other.IsLoaded;
+                   IsLoaded == other.IsLoaded && IsRemote == other.IsRemote;
         }
 
         /// <inheritdoc />
@@ -27,7 +27,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             return new IntelligenceModelInfo
             {
                 Id = Id, DisplayName = DisplayName, ContextTokens = ContextTokens, MaximumOutputTokens = MaximumOutputTokens,
-                Capabilities = Capabilities.Clone(), SizeBytes = SizeBytes, IsLoaded = IsLoaded
+                Capabilities = Capabilities.Clone(), SizeBytes = SizeBytes, IsLoaded = IsLoaded, IsRemote = IsRemote
             };
         }
 
@@ -46,7 +46,8 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         public string DisplayName { get; init; } = string.Empty;
 
         /// <summary>
-        /// The most tokens a conversation may hold.
+        /// The most tokens the model takes; a server that loads its models itself may load it with fewer
+        /// (<see cref="IntelligenceConnection.ContextTokens"/>).
         /// </summary>
         public int? ContextTokens { get; init; }
 
@@ -69,6 +70,12 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// Whether the server holds the model in memory now: the first answer of one it does not comes late.
         /// </summary>
         public bool? IsLoaded { get; init; }
+
+        /// <summary>
+        /// Whether the server passes the model's requests on to another service: what is sent to such a model leaves the
+        /// server, wherever the server stands. Null when the service does not say.
+        /// </summary>
+        public bool? IsRemote { get; init; }
 
         #endregion
     }

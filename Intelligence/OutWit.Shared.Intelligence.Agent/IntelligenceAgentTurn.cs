@@ -97,7 +97,7 @@ namespace OutWit.Shared.Intelligence.Agent
                     clock = new IntelligenceAgentClock(token, m_options.Budget.TurnTimeout);
                     m_calls = new IntelligenceAgentCalls(m_options, m_offer, m_dispatcher, m_operations, m_sessionId, clock, m_events);
                     m_events.Tell(IntelligenceAgentEventKind.TurnStarted);
-                    ending = await LoopAsync(m_calls, clock.Token).ConfigureAwait(false);
+                    ending = await LoopAsync(new IntelligenceAgentModel(m_options, clock, m_events), m_calls, clock.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (clock is { IsSpent: true })
                 {
@@ -136,7 +136,7 @@ namespace OutWit.Shared.Intelligence.Agent
             return m_isAnswered ? m_conversation : null;
         }
 
-        private async Task<IntelligenceAgentEnding> LoopAsync(IntelligenceAgentCalls runner, CancellationToken token)
+        private async Task<IntelligenceAgentEnding> LoopAsync(IntelligenceAgentModel model, IntelligenceAgentCalls runner, CancellationToken token)
         {
             m_history.Add(await UserMessageAsync(token).ConfigureAwait(false));
             for (var round = 1; ; round++)
@@ -147,7 +147,7 @@ namespace OutWit.Shared.Intelligence.Agent
                 token.ThrowIfCancellationRequested();
                 var request = Request();
                 m_events.Tell(IntelligenceAgentEventKind.ModelRequestStarted);
-                var response = await AskAsync(request, token).ConfigureAwait(false);
+                var response = await model.AskAsync(request, token).ConfigureAwait(false);
                 m_events.Spent(response.Usage);
                 if (response.IsContinuationDropped)
                     LetGo();
@@ -176,37 +176,6 @@ namespace OutWit.Shared.Intelligence.Agent
                 if (await ReviewAsync(runner, response, token).ConfigureAwait(false) is { } ending)
                     return ending;
             }
-        }
-
-        // The model's next message: streamed where the provider can, its text told as it comes.
-        private async Task<IntelligenceConversationResponse> AskAsync(IntelligenceConversationRequest request, CancellationToken token)
-        {
-            if (!m_options.IsStreamed || m_options.Provider is not IIntelligenceStreamingProvider streaming)
-                return await m_options.Provider.ConverseAsync(request, token).WaitAsync(token).ConfigureAwait(false);
-
-            await foreach (var item in streaming.StreamAsync(request, token).WithCancellation(token).ConfigureAwait(false))
-            {
-                switch (item.Kind)
-                {
-                    case IntelligenceStreamEventKind.TextDelta:
-                        m_events.Tell(IntelligenceAgentEventKind.TextDelta, item.Text);
-                        break;
-
-                    case IntelligenceStreamEventKind.Completed when item.Response is { } response:
-                        return response;
-
-                    case IntelligenceStreamEventKind.Completed:
-                        throw new IntelligenceEnvelopeException(request.Label);
-
-                    case IntelligenceStreamEventKind.Failed:
-                        if (item.Error is { } error)
-                            throw new IntelligenceTransportException(request.Label, error);
-
-                        throw new IntelligenceEnvelopeException(request.Label);
-                }
-            }
-
-            throw new IntelligenceTransportException(request.Label, IntelligenceTransportErrorCode.Network);
         }
 
         private IntelligenceConversationRequest Request()

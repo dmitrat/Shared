@@ -74,6 +74,12 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// The answer the person may have read as it came is taken back: the event's text stands in its place, or, with none,
         /// the model answers once more.
         /// </summary>
-        AnswerReplaced
+        AnswerReplaced,
+
+        /// <summary>
+        /// The model's server loads the model before it can answer, which may take minutes; the turn's clock stands until the
+        /// answer begins.
+        /// </summary>
+        ModelLoading
     }
 }

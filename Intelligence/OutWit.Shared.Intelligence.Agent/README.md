@@ -16,7 +16,7 @@ state as its context providers tell it, and the host's policy.
    the handler. Only a tool the model was offered runs (`Offers` filters the catalog, below); a call whose arguments are
    not a JSON object is refused. A call that needs a person's approval waits for the host's `IIntelligenceApprovalBroker` and
    runs only with the approval of that very proposal; without a broker it does not run. The person's time to decide is
-   theirs: the turn's clock stands while they do.
+   theirs: the turn's clock stands while they do. So it does while a server loads the model (`ModelLoading`).
 4. Their answers go back, cut to the budget, and the model is asked again, until it answers.
 
 A turn ends with exactly one `TurnCompleted`, `TurnCancelled` or `TurnFailed`, saying why, and it is the last event:
@@ -31,7 +31,7 @@ nothing (no text, no image) is refused.
 
 The terminal event says why in a code, `Ending` (`IntelligenceTurnEnding`), for a host that speaks its users' language:
 `Completed`; `Cancelled`; the budget's `TimeSpent`, `ModelRoundsSpent`, `ToolCallsSpent`, `NoProgress`; the service's
-`Unreachable`, `KeyRefused`, `LimitReached`, `Unreadable`, `CapabilityMissing`; the answer's `OutputLimit`, `EmptyAnswer`,
+`Unreachable`, `KeyRefused`, `ModelMissing`, `LimitReached`, `Unreadable`, `CapabilityMissing`; the answer's `OutputLimit`, `EmptyAnswer`,
 `Declined`, `CutOff`, `ContextFull`; and `Failed`. With it, where known, come `TransportError`, `RetryAfter` (when a limit
 opens again) and `Capability`. `Text` says the same in English, for a log. A call that was refused has a code too, in its
 result's `Code`: `IntelligenceAgentToolCode` for what the agent refuses, `IntelligenceToolDispatcher` for the rest. A later

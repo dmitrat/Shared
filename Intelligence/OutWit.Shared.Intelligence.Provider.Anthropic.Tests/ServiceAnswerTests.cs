@@ -69,6 +69,18 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
             Assert.That(streamed!.IsContextFull, Is.EqualTo(isFull));
         }
 
+        [TestCase("""{"type":"error","error":{"type":"not_found_error","message":"model: claude-none"}}""", true)]
+        [TestCase("<html>nothing here</html>", false)]
+        public void AModelTheServiceDoesNotHaveIsToldApartTest(string body, bool isMissing)
+        {
+            var handler = new HttpMessageHandlerFixture();
+            handler.Answers.Enqueue((HttpStatusCode.NotFound, body));
+
+            var error = Assert.ThrowsAsync<IntelligenceTransportException>(async () => await Provider(handler).ConverseAsync(Turn()));
+
+            Assert.That((error!.StatusCode, error.IsModelMissing), Is.EqualTo(((int?)404, isMissing)));
+        }
+
         [Test]
         public async Task AnAnswerThatFilledTheContextSaysSoTest()
         {

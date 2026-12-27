@@ -2,16 +2,16 @@ using System;
 using System.Net.Http;
 using System.Threading;
 
-namespace OutWit.Shared.Intelligence.Provider.OpenAI
+namespace OutWit.Shared.Intelligence.Http
 {
     /// <summary>
     /// A successful answer of the service, before it is read, with the timeout of the attempt that got it.
     /// </summary>
-    internal sealed class AnswerOpenAI : IDisposable
+    internal sealed class HttpAnswer : IDisposable
     {
         #region Constructors
 
-        public AnswerOpenAI(HttpResponseMessage response, CancellationTokenSource timeout)
+        public HttpAnswer(HttpResponseMessage response, CancellationTokenSource timeout)
         {
             Response = response;
             Timeout = timeout;

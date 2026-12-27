@@ -47,6 +47,11 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         KeyRefused,
 
         /// <summary>
+        /// The service does not have the model: a name it does not know, or one its server has not installed.
+        /// </summary>
+        ModelMissing,
+
+        /// <summary>
         /// A limit of the service is reached: of requests, of tokens or of money. The event says when to ask again, where the
         /// service did.
         /// </summary>

@@ -61,6 +61,44 @@ public sealed class IntelligenceAgentEndingTests : IntelligenceAgentTestsBase
 
     #endregion
 
+    #region Loading Tests
+
+    [Test]
+    public async Task TheClockStandsWhileTheModelLoadsTest()
+    {
+        var budget = new IntelligenceAgentBudget { TurnTimeout = TimeSpan.FromMilliseconds(250) };
+        await using var session = Open(new ScriptedProvider { Loads = TimeSpan.FromMilliseconds(600) }.ThenSay("21 °C."), budget: budget);
+        await using var slow = Open(new ScriptedProvider { Loads = TimeSpan.FromMilliseconds(50), Delay = TimeSpan.FromSeconds(30) }, budget: budget);
+
+        var events = await RunAsync(session, "Weather?");
+        var late = await RunAsync(slow, "Weather?");
+
+        Assert.That(events.Count(item => item.Kind == IntelligenceAgentEventKind.ModelLoading), Is.EqualTo(1));
+        Assert.That(events[^1].Text, Is.EqualTo("21 °C."), "the time the server took to load it is not the turn's");
+        Assert.That(late[^1].Ending, Is.EqualTo(IntelligenceTurnEnding.TimeSpent), "once it is loaded, the clock goes on");
+    }
+
+    [Test]
+    public async Task ATurnIsCancelledWhileTheModelLoadsTest()
+    {
+        using var cancelled = new CancellationTokenSource(50);
+        await using var session = Open(new ScriptedProvider { Loads = TimeSpan.FromSeconds(30) }.ThenSay("21 °C."));
+
+        Assert.That((await RunAsync(session, "Weather?", cancelled.Token))[^1].Ending, Is.EqualTo(IntelligenceTurnEnding.Cancelled));
+    }
+
+    [Test]
+    public async Task AModelTheServiceDoesNotHaveIsSaidToBeMissingTest()
+    {
+        await using var session = Open(new ScriptedProvider { Failure = new IntelligenceTransportException("test", IntelligenceTransportErrorCode.Rejected, 404, null, false, true) });
+
+        var last = (await RunAsync(session, "Weather?"))[^1];
+
+        Assert.That((last.Ending, last.Text), Is.EqualTo((IntelligenceTurnEnding.ModelMissing, "the service does not have the model")));
+    }
+
+    #endregion
+
     #region Answer Tests
 
     [TestCase("Yes.", IntelligenceConversationStopKind.Complete, IntelligenceTurnEnding.Completed)]

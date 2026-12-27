@@ -26,6 +26,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         // give its words: these are the ones it is known by, and another wording is a refusal like any other.
         private const string TOO_LONG = "prompt is too long";
 
+        private const string NOT_FOUND = "not_found_error";
+
         #endregion
 
         #region Functions
@@ -49,7 +51,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 case AnthropicApiException api:
                     var status = (int)api.StatusCode;
                     logger.LogInformation("Claude HTTP response: status {StatusCode} after {DurationMs} ms", status, duration);
-                    return new IntelligenceTransportException(label, Classify(status), status, retryAfter, IsTooLong(api));
+                    return new IntelligenceTransportException(label, Classify(status), status, retryAfter, IsTooLong(api), IsModelMissing(api));
 
                 case AnthropicSseException sse:
                     // An error said inside a stream: its kind is known, its words are not passed on.
@@ -89,6 +91,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         {
             return api.StatusCode == HttpStatusCode.RequestEntityTooLarge ||
                    api.StatusCode == HttpStatusCode.BadRequest && api.ResponseBody?.Contains(TOO_LONG, StringComparison.OrdinalIgnoreCase) == true;
+        }
+
+        // The one thing a request for an answer names is its model; an address with nothing behind it answers otherwise.
+        private static bool IsModelMissing(AnthropicApiException api)
+        {
+            return api.StatusCode == HttpStatusCode.NotFound && api.ResponseBody?.Contains(NOT_FOUND, StringComparison.Ordinal) == true;
         }
 
         private static IntelligenceTransportErrorCode Classify(int status)

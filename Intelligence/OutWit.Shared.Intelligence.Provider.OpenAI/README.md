@@ -7,7 +7,7 @@ Plain HTTP, no vendor SDK.
 | Service | Base URL | Key |
 |---|---|---|
 | OpenAI | default (`https://api.openai.com/v1`) | required |
-| Ollama | `http://host:11434/v1` | none |
+| Ollama | `http://host:11434/v1` (for a conversation with tools: `Provider.Ollama`) | none |
 | LM Studio | `http://host:1234/v1` | none |
 | vLLM, llama.cpp server | `http://host:port/v1` | as the server is set up |
 
@@ -63,7 +63,7 @@ nothing more, so a model's context and capabilities stay unknown; the list, or w
 at the address, an answer that is no list of models), is how a host checks a connection. `Descriptor.IsHosted` is false
 for an address of this machine or its network. A limit says how long to wait where the service did, in full, however long
 the retries waited themselves; a conversation the service refused as too long says so (`IsContextFull`), and is not asked
-again with less effort. A server that cuts a long prompt instead of refusing it (Ollama) says nothing.
+again with less effort; a model it does not have, `IsModelMissing`. A server that cuts a long prompt instead of refusing it (Ollama) says nothing.
 
 ## Namespaces (3.0.0)
 

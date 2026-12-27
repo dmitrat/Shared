@@ -9,9 +9,13 @@ Everything is added; nothing needs to be rewritten. What a host may notice:
   whose conversations are one request long turns it off (`IntelligenceConnection.IsPromptCached = false`).
 - `IntelligenceAgentEvent.Ending` says why a turn ended. `Text` stays, in English, and its wording is for a log: a host
   that compared it now has the code.
-- `IntelligenceConversationStopKind.ContextFull`, `IntelligenceAgentEventKind.AnswerReplaced` and
-  `IntelligenceCapabilitySource.EndpointReported` are new members of enumerations a host may switch over. The first is an
-  answer that filled the model's context, `Incomplete` before; the second comes only with a review.
+- `IntelligenceConversationStopKind.ContextFull`, `IntelligenceStreamEventKind.ModelLoading`,
+  `IntelligenceAgentEventKind.AnswerReplaced` and `.ModelLoading`, and `IntelligenceCapabilitySource.EndpointReported` are
+  new members of enumerations a host may switch over. The first is an answer that filled the model's context, `Incomplete`
+  before; `AnswerReplaced` comes only with a review, `ModelLoading` only from a server that loads its models itself.
+- **Ollama has a provider of its own**, `OutWit.Shared.Intelligence.Provider.Ollama` (key `ollama`). A connection to it
+  through the OpenAI-compatible provider goes on working; for a conversation with tools move it: the same address (`/v1` at
+  its end is passed over), and `ContextTokens` set.
 - **The text of `IntelligenceMessageJson` is a promise.** What a version writes, every later one reads; its tests hold a
   text of the first format that never changes.
 

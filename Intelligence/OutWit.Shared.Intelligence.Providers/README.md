@@ -13,7 +13,7 @@ that carries no vendor text and no credential.
 | `IIntelligenceProviderFactory` | makes a provider over an `IntelligenceConnection` (base URL, default model, retries, timeout) and an `IIntelligenceKeySource`; cheap, so a host may make one per request |
 | `IIntelligenceKeySource` | where a provider reads its key, once a request: the operating system's credential store on a desktop, the key a job brought on a server, none for a local server |
 | `IIntelligenceProviderPlugin` | the plugin marker (`IWitPlugin` with a `Key`); its `Initialize` registers the vendor's factory |
-| `IntelligenceTransportException` | no answer: `NotConfigured`, `AccessDenied`, `Rejected`, `Throttled`, `Unavailable`, `Network`, `Timeout`, with the HTTP status when there was one; and (3.3.0) `RetryAfter`, when the service said how long to wait, and `IsContextFull`, when the conversation is longer than the model takes |
+| `IntelligenceTransportException` | no answer: `NotConfigured`, `AccessDenied`, `Rejected`, `Throttled`, `Unavailable`, `Network`, `Timeout`, with the HTTP status when there was one; and (3.3.0) `RetryAfter`, when the service said how long to wait, `IsContextFull`, when the conversation is longer than the model takes, and `IsModelMissing`, when the service does not have the model |
 | `IntelligenceEnvelopeException` | an answer whose envelope could not be read |
 
 ## Namespaces (3.0.0)
@@ -55,7 +55,9 @@ var answer = await provider.SendAsync(new IntelligenceRequest
 
 - `OutWit.Shared.Intelligence.Provider.Anthropic`: Claude, through the official Anthropic SDK.
 - `OutWit.Shared.Intelligence.Provider.OpenAI`: any OpenAI-compatible Chat Completions service: OpenAI, and the
-  servers people run themselves (Ollama, LM Studio, vLLM, llama.cpp).
+  servers people run themselves (LM Studio, vLLM, llama.cpp).
+- `OutWit.Shared.Intelligence.Provider.Ollama` (3.3.0): Ollama over its own API, with the context its models are loaded
+  with, and the states of a server of one's own.
 
 ## Conversations, tools and streams (1.2.0)
 
@@ -99,13 +101,19 @@ The text holds the conversation as it was, the application's state with it: keep
 
 A provider that can say which models its service has implements `IIntelligenceModelCatalog` on the same object.
 `ListAsync` gives an `IntelligenceModelList`: the models (`IntelligenceModelInfo`: id, name, context, output limit,
-capabilities, size, whether it is loaded; what the service does not say is null or `Unknown`), or why there are none
+capabilities, size, whether it is loaded, whether the server passes it on to another service; what the service does not say is null or `Unknown`), or why there are none
 (`Error` with the status, or `IsUnreadable`). A failure is a result and not an exception, since it is what a settings
 page shows; it costs no tokens, so it is also the check of a connection, and needs no model chosen. `FindAsync` gives one.
 
 `IntelligenceDescriptor.IsHosted` says whether what is sent leaves this machine and its network (`IntelligenceAddress`
 reads it from the base URL: a private or link-local address, a name without dots, `.local`, `.internal`, `.home.arpa` and the like
 stay). When in doubt it is true. It reads the address as written and resolves no name.
+
+## A server that loads its models itself (3.3.0)
+
+`IntelligenceConnection.ContextTokens` and `KeepLoaded` say with how much context such a server loads the model and how
+long it keeps it; services whose models are always there are not told. A stream may begin with `ModelLoading`
+(`IntelligenceStreamEventKind`): the answer comes once the model is loaded, which may take minutes.
 
 A provider carries the conversation and nothing else: it runs no tool, keeps no history and decides nothing. A request that
 asks what the endpoint cannot do (an image in a tool's answer to OpenAI-compatible servers, a final schema with tools) is

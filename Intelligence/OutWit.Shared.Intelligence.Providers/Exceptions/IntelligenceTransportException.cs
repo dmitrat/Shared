@@ -35,12 +35,14 @@ namespace OutWit.Shared.Intelligence.Providers.Exceptions
         /// <param name="statusCode">The service's HTTP status, when it answered with one.</param>
         /// <param name="retryAfter">How long the service asked to wait, when it did.</param>
         /// <param name="isContextFull">Whether the request was refused for being longer than the model's context.</param>
+        /// <param name="isModelMissing">Whether the service does not have the model.</param>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="code"/> is undefined.</exception>
-        public IntelligenceTransportException(string? label, IntelligenceTransportErrorCode code, int? statusCode, TimeSpan? retryAfter, bool isContextFull)
+        public IntelligenceTransportException(string? label, IntelligenceTransportErrorCode code, int? statusCode, TimeSpan? retryAfter, bool isContextFull, bool isModelMissing = false)
             : this(label, code, statusCode)
         {
             RetryAfter = retryAfter;
             IsContextFull = isContextFull;
+            IsModelMissing = isModelMissing;
         }
 
         #endregion
@@ -71,6 +73,11 @@ namespace OutWit.Shared.Intelligence.Providers.Exceptions
         /// Whether the service refused the request for being longer than the model's context.
         /// </summary>
         public bool IsContextFull { get; }
+
+        /// <summary>
+        /// Whether the service does not have the model: a name it does not know, or one its server has not installed.
+        /// </summary>
+        public bool IsModelMissing { get; }
 
         #endregion
     }

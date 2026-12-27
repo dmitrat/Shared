@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using OutWit.Shared.Intelligence.Http;
 using OutWit.Shared.Intelligence.Providers;
 using OutWit.Shared.Intelligence.Providers.Model;
 
@@ -44,7 +45,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             yield return assembler.Started();
 
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            var lines = new StreamLinesOpenAI(reader, MAXIMUM_LINE);
+            var lines = new HttpLines(reader, MAXIMUM_LINE);
             var calls = new Dictionary<int, string>();
             string? finish = null;
             var model = string.Empty;

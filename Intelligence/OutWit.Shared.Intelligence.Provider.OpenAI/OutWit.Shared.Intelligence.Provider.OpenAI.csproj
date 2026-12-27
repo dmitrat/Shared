@@ -26,6 +26,11 @@
 		<InternalsVisibleTo Include="OutWit.Shared.Intelligence.Provider.OpenAI.Tests" />
 	</ItemGroup>
 
+	<!-- The HTTP the providers over plain HTTP share, compiled into each: no package of its own. -->
+	<ItemGroup>
+		<Compile Include="..\Http\*.cs" LinkBase="Http" />
+	</ItemGroup>
+
 	<!-- Metadata files for the NuGet package (SDK Pack). LICENSE/NOTICE use .txt
 		 extensions: extensionless files break NuGet's zip writer when packed with
 		 target="\" alongside <license type=...>. -->

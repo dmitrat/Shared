@@ -70,9 +70,15 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
     public async IAsyncEnumerable<IntelligenceStreamEvent> StreamAsync(IntelligenceConversationRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         Streamed++;
-        var response = await ConverseAsync(request, cancellationToken);
         var assembler = new IntelligenceStreamAssembler(request.CorrelationId);
+        if (Loads is { } loads)
+        {
+            yield return assembler.ModelLoading();
+            await Task.Delay(loads, cancellationToken);
+        }
+
         yield return assembler.Started();
+        var response = await ConverseAsync(request, cancellationToken);
         var text = response.Message.Text;
         if (text.Length > 0)
         {
@@ -96,6 +102,8 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
     public Exception? Failure { get; set; }
 
     public TimeSpan? Delay { get; set; }
+
+    public TimeSpan? Loads { get; set; }
 
     public IntelligenceCapabilities Capabilities { get; init; } = IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));
 
