@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using OutWit.Common.Abstract;
 using OutWit.Common.Values;
 using OutWit.Shared.Intelligence.Providers.Model;
@@ -22,7 +23,10 @@ namespace OutWit.Shared.Intelligence.Agent.Model
                    string.Equals(TurnId, other.TurnId, StringComparison.Ordinal) && Sequence == other.Sequence && Kind == other.Kind &&
                    string.Equals(Text, other.Text, StringComparison.Ordinal) && string.Equals(ToolName, other.ToolName, StringComparison.Ordinal) &&
                    string.Equals(CallId, other.CallId, StringComparison.Ordinal) && Result.Check(other.Result) &&
-                   Usage.Check(other.Usage) && Share == other.Share && IsApproved == other.IsApproved;
+                   Usage.Check(other.Usage) && Share == other.Share && IsApproved == other.IsApproved && Ending == other.Ending &&
+                   TransportError == other.TransportError && RetryAfter == other.RetryAfter && Capability == other.Capability &&
+                   IsContinuationDropped == other.IsContinuationDropped && Messages.Count == other.Messages.Count &&
+                   Messages.Zip(other.Messages).All(pair => pair.First.Is(pair.Second, tolerance));
         }
 
         /// <inheritdoc />
@@ -31,7 +35,9 @@ namespace OutWit.Shared.Intelligence.Agent.Model
             return new IntelligenceAgentEvent
             {
                 SessionId = SessionId, TurnId = TurnId, Sequence = Sequence, Kind = Kind, Text = Text, ToolName = ToolName, CallId = CallId,
-                Result = Result?.Clone(), Usage = Usage?.Clone(), Share = Share, IsApproved = IsApproved
+                Result = Result?.Clone(), Usage = Usage?.Clone(), Share = Share, IsApproved = IsApproved,
+                Ending = Ending, TransportError = TransportError, RetryAfter = RetryAfter, Capability = Capability,
+                IsContinuationDropped = IsContinuationDropped, Messages = Messages.Select(message => message.Clone()).ToList()
             };
         }
 
@@ -51,7 +57,7 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// <summary>What the event says.</summary>
         public IntelligenceAgentEventKind Kind { get; set; }
 
-        /// <summary>Text: the model's, a step's words, the turn's answer, or why it failed.</summary>
+        /// <summary>Text: the model's, a step's words, the turn's answer, or why it failed, in English, for a log.</summary>
         public string? Text { get; set; }
 
         /// <summary>The tool, for a tool's events.</summary>
@@ -71,6 +77,34 @@ namespace OutWit.Shared.Intelligence.Agent.Model
 
         /// <summary>The person's decision, at ApprovalResolved.</summary>
         public bool? IsApproved { get; set; }
+
+        /// <summary>
+        /// Why the turn ended, at its end. An answer the host's words took the place of keeps the model's own ending, and the
+        /// turn is completed all the same.
+        /// </summary>
+        public IntelligenceTurnEnding? Ending { get; set; }
+
+        /// <summary>What went wrong with the service, at the end of a turn that failed for it.</summary>
+        public IntelligenceTransportErrorCode? TransportError { get; set; }
+
+        /// <summary>How long the service asks to wait, at the end of a turn that reached its limit, when it said so.</summary>
+        public TimeSpan? RetryAfter { get; set; }
+
+        /// <summary>What the model cannot do, at the end of a turn that needed it.</summary>
+        public IntelligenceCapability? Capability { get; set; }
+
+        /// <summary>
+        /// The messages the turn added to the history, at its end: what a host that keeps the conversation keeps
+        /// (<c>IntelligenceMessageJson</c>). Empty for a turn the model never answered, which leaves the history as it was.
+        /// </summary>
+        public IReadOnlyList<IntelligenceMessage> Messages { get; set; } = [];
+
+        /// <summary>
+        /// Whether the service would not take back the reasoning the earlier messages carried for it, at the turn's end: a
+        /// host that keeps them may clear their continuations, or each opening of the conversation meets the same refusal
+        /// once.
+        /// </summary>
+        public bool IsContinuationDropped { get; set; }
 
         #endregion
     }

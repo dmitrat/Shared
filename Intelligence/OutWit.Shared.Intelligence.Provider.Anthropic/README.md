@@ -42,7 +42,8 @@ request may ask for at most 16,000 output tokens, since requests are not streame
 The provider is also an `IIntelligenceStreamingProvider`: messages, images, tool uses and tool results (images too) go as the
 Messages API has them; a person's message right after the tools' answers is one user turn with them, and an empty text
 is not sent (a tool's empty answer is a result without content). The model's thinking is kept on its message and given
-back where it stood among the text and the tool uses, as it came, and only to Claude; an answer cut short keeps none.
+back where it stood among the text and the tool uses, as it came, and only to Claude; an answer that broke off
+(`Incomplete`) keeps none.
 A streamed turn may ask for up to 64,000 output tokens, and a stream silent for the connection's timeout fails with
 `Timeout`; an error the stream says (`overloaded_error`, ...) fails it with its category. A final-answer schema is not
 sent with tools. The latest models (Opus and Sonnet 5.5 and 5.6, Fable and Mythos 5.1 and 5.2) take no forced choice of
@@ -58,10 +59,31 @@ under its beta header), or, for a request that turned thinking off, sends none o
 `IsContinuationDropped`: a host that keeps the history lets go of the continuations of the messages it sent. No other
 refusal is asked again.
 
+**The cache of what was already sent (3.3.0).** A conversation asks Claude to keep the tools with the instructions, and
+the messages so far, so its next request pays a fraction for them: at most three marks (`cache_control`), after the
+instructions (or the last tool, without any) and on the last block of the last two user turns, the second being where the
+request before ended. Writing to the cache costs a quarter more than plain input, reading a tenth of it or less; a
+beginning shorter than the model's minimum is not kept, without an error. `IntelligenceConnection.IsPromptCached = false`
+asks for nothing to be kept, for a host whose conversations are one request long. `IntelligenceUsage.CachedInputTokens`
+says what was read. One-shot requests (`SendAsync`) are not marked.
+
+**The models (3.3.0).** The provider is an `IIntelligenceModelCatalog`: `ListAsync` and `FindAsync` ask
+`GET /v1/models`, which costs no tokens and needs no model chosen. Each model has its name, its context and output limits
+and its capabilities as the service reports them (`EndpointReported`); what the service does not say comes from the
+model's family.
+
+**Why there was no answer (3.3.0).** A limit says how long to wait where Claude did (`RetryAfter`); a conversation longer
+than the model takes says so (`IsContextFull`), and an answer that filled the context ends as `ContextFull`.
+
 ## Namespaces (3.0.0)
 
 The provider, its factory and its plugin stay in this package's root namespace; the contract's types moved by kind
 (`OutWit.Shared.Intelligence.Providers.Interfaces`, `.Model`, `.Exceptions`, `.Utils`).
+
+## 3.3.0
+
+The cache, the models and the reasons, as above. Nothing a host wrote for 3.2 has to change:
+[MIGRATION.md](https://github.com/dmitrat/Shared/blob/main/Intelligence/MIGRATION.md).
 
 ## 3.2.0
 

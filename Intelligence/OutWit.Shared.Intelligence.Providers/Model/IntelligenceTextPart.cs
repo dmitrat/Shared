@@ -30,13 +30,14 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// <inheritdoc />
         public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
         {
-            return modelBase is IntelligenceTextPart other && string.Equals(Text, other.Text, StringComparison.Ordinal) && IsContext == other.IsContext;
+            return modelBase is IntelligenceTextPart other && string.Equals(Text, other.Text, StringComparison.Ordinal) && IsContext == other.IsContext &&
+                   string.Equals(ContextMark, other.ContextMark, StringComparison.Ordinal);
         }
 
         /// <inheritdoc />
         public override IntelligenceTextPart Clone()
         {
-            return new IntelligenceTextPart(Text) { IsContext = IsContext };
+            return new IntelligenceTextPart(Text) { IsContext = IsContext, ContextMark = ContextMark };
         }
 
         #endregion
@@ -53,6 +54,12 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// themselves. A provider sends it as any text; a host that shows the conversation leaves it out.
         /// </summary>
         public bool IsContext { get; init; }
+
+        /// <summary>
+        /// What the one that told the application's state notes with it, to know later what was told: opaque, kept with
+        /// the message, never sent. Null when nothing.
+        /// </summary>
+        public string? ContextMark { get; init; }
 
         #endregion
     }

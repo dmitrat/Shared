@@ -1,0 +1,75 @@
+using System;
+using OutWit.Common.Abstract;
+using OutWit.Common.Values;
+
+namespace OutWit.Shared.Intelligence.Providers.Model
+{
+    /// <summary>
+    /// A model a service offers, with what the service says of it: what it does not say is null, or
+    /// <see cref="IntelligenceCapabilityState.Unknown"/>.
+    /// </summary>
+    public sealed class IntelligenceModelInfo : ModelBase
+    {
+        #region ModelBase
+
+        /// <inheritdoc />
+        public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
+        {
+            return modelBase is IntelligenceModelInfo other && string.Equals(Id, other.Id, StringComparison.Ordinal) &&
+                   string.Equals(DisplayName, other.DisplayName, StringComparison.Ordinal) && ContextTokens == other.ContextTokens &&
+                   MaximumOutputTokens == other.MaximumOutputTokens && Capabilities.Is(other.Capabilities, tolerance) && SizeBytes == other.SizeBytes &&
+                   IsLoaded == other.IsLoaded;
+        }
+
+        /// <inheritdoc />
+        public override IntelligenceModelInfo Clone()
+        {
+            return new IntelligenceModelInfo
+            {
+                Id = Id, DisplayName = DisplayName, ContextTokens = ContextTokens, MaximumOutputTokens = MaximumOutputTokens,
+                Capabilities = Capabilities.Clone(), SizeBytes = SizeBytes, IsLoaded = IsLoaded
+            };
+        }
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>
+        /// The model's id, as a request names it.
+        /// </summary>
+        public string Id { get; init; } = string.Empty;
+
+        /// <summary>
+        /// A name to show people; the id when the service gives none.
+        /// </summary>
+        public string DisplayName { get; init; } = string.Empty;
+
+        /// <summary>
+        /// The most tokens a conversation may hold.
+        /// </summary>
+        public int? ContextTokens { get; init; }
+
+        /// <summary>
+        /// The most tokens an answer may have.
+        /// </summary>
+        public int? MaximumOutputTokens { get; init; }
+
+        /// <summary>
+        /// What the model can do.
+        /// </summary>
+        public IntelligenceCapabilities Capabilities { get; init; } = new();
+
+        /// <summary>
+        /// The model's size on its server, for a server people run themselves.
+        /// </summary>
+        public long? SizeBytes { get; init; }
+
+        /// <summary>
+        /// Whether the server holds the model in memory now: the first answer of one it does not comes late.
+        /// </summary>
+        public bool? IsLoaded { get; init; }
+
+        #endregion
+    }
+}

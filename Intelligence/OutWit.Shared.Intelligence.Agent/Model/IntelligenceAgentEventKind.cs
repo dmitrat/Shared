@@ -68,6 +68,12 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// <summary>
         /// The turn ended without an answer: the event says why.
         /// </summary>
-        TurnFailed
+        TurnFailed,
+
+        /// <summary>
+        /// The answer the person may have read as it came is taken back: the event's text stands in its place, or, with none,
+        /// the model answers once more.
+        /// </summary>
+        AnswerReplaced
     }
 }

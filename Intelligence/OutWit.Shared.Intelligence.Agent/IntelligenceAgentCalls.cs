@@ -41,10 +41,11 @@ namespace OutWit.Shared.Intelligence.Agent
         private readonly IntelligenceAgentOperations m_operations;
         private readonly string m_sessionId;
         private readonly IntelligenceAgentClock m_clock;
-        private readonly Action<IntelligenceAgentEventKind, string?, string?, string?, IntelligenceToolResult?, IntelligenceUsage?, double?, bool?> m_emit;
+        private readonly IntelligenceAgentTurnEvents m_events;
         private readonly Dictionary<string, int> m_seen = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IntelligenceToolResultPart> m_answers = new(StringComparer.Ordinal);
         private readonly List<IntelligenceToolCallPart> m_open = [];
+        private readonly List<IntelligenceTurnCall> m_ended = [];
         private string? m_running;
         private int m_run;
 
@@ -53,7 +54,7 @@ namespace OutWit.Shared.Intelligence.Agent
         #region Constructors
 
         public IntelligenceAgentCalls(IntelligenceAgentSessionOptions options, IntelligenceAgentOffer offer, IIntelligenceToolDispatcher dispatcher, IntelligenceAgentOperations operations,
-            string sessionId, IntelligenceAgentClock clock, Action<IntelligenceAgentEventKind, string?, string?, string?, IntelligenceToolResult?, IntelligenceUsage?, double?, bool?> emit)
+            string sessionId, IntelligenceAgentClock clock, IntelligenceAgentTurnEvents events)
         {
             m_options = options;
             m_offer = offer;
@@ -61,7 +62,7 @@ namespace OutWit.Shared.Intelligence.Agent
             m_operations = operations;
             m_sessionId = sessionId;
             m_clock = clock;
-            m_emit = emit;
+            m_events = events;
         }
 
         #endregion
@@ -75,33 +76,33 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <param name="unsound">The calls whose arguments were not a JSON object: refused, never run.</param>
         /// <param name="token">Ends the round.</param>
         /// <returns>The tools' message, and why the turn must end, when it must.</returns>
-        public async Task<(IntelligenceMessage Message, string? Ending)> RunAsync(IReadOnlyList<IntelligenceToolCallPart> calls, IReadOnlySet<string> unsound,
+        public async Task<(IntelligenceMessage Message, IntelligenceAgentEnding? Ending)> RunAsync(IReadOnlyList<IntelligenceToolCallPart> calls, IReadOnlySet<string> unsound,
             CancellationToken token)
         {
             m_answers.Clear();
             var repeats = 0;
-            string? ending = null;
+            IntelligenceAgentEnding? ending = null;
             foreach (var call in calls)
             {
                 token.ThrowIfCancellationRequested();
                 m_open.Add(call);
-                m_emit(IntelligenceAgentEventKind.ToolProposed, null, call.Name, call.CallId, null, null, null, null);
+                m_events.Tell(IntelligenceAgentEventKind.ToolProposed, call);
                 if (m_offer.WhyNot(call.Name) is { } why)
                 {
-                    NotRun(call, IntelligenceToolStatus.NotAvailable, why);
+                    NotRun(call, IntelligenceToolStatus.NotAvailable, why, IntelligenceAgentToolCode.NOT_OFFERED);
                     continue;
                 }
 
                 if (m_run >= m_options.Budget.MaximumToolCalls)
                 {
-                    ending = $"the turn reached its limit of {m_options.Budget.MaximumToolCalls} tool calls";
-                    NotRun(call, IntelligenceToolStatus.Refused, $"not run: {ending}");
+                    ending = new(IntelligenceTurnEnding.ToolCallsSpent, $"the turn reached its limit of {m_options.Budget.MaximumToolCalls} tool calls");
+                    NotRun(call, IntelligenceToolStatus.Refused, $"not run: {ending.Words}", IntelligenceAgentToolCode.CALL_LIMIT);
                     continue;
                 }
 
                 if (unsound.Contains(call.CallId) || !TryParse(call.Arguments, out var arguments))
                 {
-                    NotRun(call, IntelligenceToolStatus.InvalidArguments, "the arguments are not a JSON object");
+                    NotRun(call, IntelligenceToolStatus.InvalidArguments, "the arguments are not a JSON object", IntelligenceAgentToolCode.UNREADABLE_ARGUMENTS);
                     continue;
                 }
 
@@ -112,7 +113,8 @@ namespace OutWit.Shared.Intelligence.Agent
                     if (m_seen[key] > m_options.Budget.MaximumIdenticalCalls)
                     {
                         repeats++;
-                        NotRun(call, IntelligenceToolStatus.Refused, $"not run: this call, with these arguments, already ran {m_options.Budget.MaximumIdenticalCalls} time(s) in this turn");
+                        NotRun(call, IntelligenceToolStatus.Refused,
+                            $"not run: this call, with these arguments, already ran {m_options.Budget.MaximumIdenticalCalls} time(s) in this turn", IntelligenceAgentToolCode.REPEATED);
                         continue;
                     }
 
@@ -124,7 +126,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
             // A round of nothing but repeats makes no progress: the turn stops and says so.
             if (ending is null && repeats == calls.Count)
-                ending = "the model repeated its calls without progress";
+                ending = new(IntelligenceTurnEnding.NoProgress, "the model repeated its calls without progress");
 
             return (IntelligenceMessage.Tools(calls.Select(call => m_answers[call.CallId]).ToArray()), ending);
         }
@@ -139,7 +141,8 @@ namespace OutWit.Shared.Intelligence.Agent
             {
                 var isRunning = string.Equals(call.CallId, m_running, StringComparison.Ordinal);
                 var words = isRunning ? CUT_WHILE_RUNNING : NOT_STARTED;
-                var result = IntelligenceToolResult.Ended(isRunning ? IntelligenceToolStatus.OutcomeUnknown : IntelligenceToolStatus.Cancelled, words);
+                var result = IntelligenceToolResult.Ended(isRunning ? IntelligenceToolStatus.OutcomeUnknown : IntelligenceToolStatus.Cancelled, words,
+                    isRunning ? IntelligenceAgentToolCode.CUT_WHILE_RUNNING : IntelligenceAgentToolCode.NOT_STARTED);
                 Completed(call, result, new IntelligenceToolResultPart(call.CallId, words, isError: true));
             }
 
@@ -164,14 +167,17 @@ namespace OutWit.Shared.Intelligence.Agent
             // A call of an earlier turn that its turn stopped waiting for runs to its end before this one starts.
             await m_operations.SettledAsync(token).ConfigureAwait(false);
 
-            var progress = new Progress(step => m_emit(IntelligenceAgentEventKind.ToolProgress, step.Words, call.Name, call.CallId, null, null, step.Share, null));
-            m_emit(IntelligenceAgentEventKind.ToolStarted, null, call.Name, call.CallId, null, null, null, null);
+            var progress = new Progress(step => m_events.Tell(new IntelligenceAgentEvent
+            {
+                Kind = IntelligenceAgentEventKind.ToolProgress, Text = step.Words, ToolName = call.Name, CallId = call.CallId, Share = step.Share
+            }));
+            m_events.Tell(IntelligenceAgentEventKind.ToolStarted, call);
             var result = await DispatchAsync(call, Invocation(call, arguments, progress, null), token).ConfigureAwait(false);
             if (result.Status != IntelligenceToolStatus.ApprovalRequired || m_options.Approvals is null)
                 return result;
 
             var proposal = new IntelligenceApprovalRequest { SessionId = m_sessionId, CallId = call.CallId, ToolName = call.Name, Arguments = call.Arguments, Reason = result.Message };
-            m_emit(IntelligenceAgentEventKind.ApprovalRequested, proposal.Reason, call.Name, call.CallId, null, null, null, null);
+            m_events.Tell(IntelligenceAgentEventKind.ApprovalRequested, call, proposal.Reason);
 
             // A person's time is theirs: the turn's clock stands while they decide; the turn can still be cancelled.
             IntelligenceToolApproval? approval;
@@ -187,9 +193,9 @@ namespace OutWit.Shared.Intelligence.Agent
 
             // An approval answers this proposal alone.
             var isApproved = approval is not null && string.Equals(approval.ProposalId, proposal.ProposalId, StringComparison.Ordinal);
-            m_emit(IntelligenceAgentEventKind.ApprovalResolved, null, call.Name, call.CallId, null, null, null, isApproved);
+            m_events.Tell(new IntelligenceAgentEvent { Kind = IntelligenceAgentEventKind.ApprovalResolved, ToolName = call.Name, CallId = call.CallId, IsApproved = isApproved });
             if (!isApproved)
-                return IntelligenceToolResult.Ended(IntelligenceToolStatus.Refused, "the person did not approve the call");
+                return IntelligenceToolResult.Ended(IntelligenceToolStatus.Refused, "the person did not approve the call", IntelligenceAgentToolCode.NOT_APPROVED);
 
             // The policy decides again, now with the approval: it may still refuse.
             token.ThrowIfCancellationRequested();
@@ -210,7 +216,11 @@ namespace OutWit.Shared.Intelligence.Agent
         private void Completed(IntelligenceToolCallPart call, IntelligenceToolResult result, IntelligenceToolResultPart answer)
         {
             m_open.Remove(call);
-            m_emit(IntelligenceAgentEventKind.ToolCompleted, result.Message, call.Name, call.CallId, result, null, null, null);
+            m_ended.Add(new IntelligenceTurnCall { CallId = call.CallId, Name = call.Name, Arguments = call.Arguments, Result = result });
+            m_events.Tell(new IntelligenceAgentEvent
+            {
+                Kind = IntelligenceAgentEventKind.ToolCompleted, Text = result.Message, ToolName = call.Name, CallId = call.CallId, Result = result
+            });
             m_answers[call.CallId] = answer;
         }
 
@@ -224,9 +234,9 @@ namespace OutWit.Shared.Intelligence.Agent
 
         // A call not run is answered and ended in the events too, so nothing waits on it; the model reads it as it reads
         // a call the dispatcher refused.
-        private void NotRun(IntelligenceToolCallPart call, IntelligenceToolStatus status, string why)
+        private void NotRun(IntelligenceToolCallPart call, IntelligenceToolStatus status, string why, string code)
         {
-            var result = IntelligenceToolResult.Ended(status, why);
+            var result = IntelligenceToolResult.Ended(status, why, code);
             Completed(call, result, Answer(call, result));
         }
 
@@ -298,6 +308,15 @@ namespace OutWit.Shared.Intelligence.Agent
                 return false;
             }
         }
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>
+        /// The calls of the turn that ended, in order, those not run included.
+        /// </summary>
+        public IReadOnlyList<IntelligenceTurnCall> Ended => m_ended;
 
         #endregion
 

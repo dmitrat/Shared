@@ -29,10 +29,18 @@ hold (no model request, a negative count) is refused when the session opens. A r
 ends the turn, and so does an empty answer. Cancellation starts no new call. One turn runs at a time; a turn that says
 nothing (no text, no image) is refused.
 
+The terminal event says why in a code, `Ending` (`IntelligenceTurnEnding`), for a host that speaks its users' language:
+`Completed`; `Cancelled`; the budget's `TimeSpent`, `ModelRoundsSpent`, `ToolCallsSpent`, `NoProgress`; the service's
+`Unreachable`, `KeyRefused`, `LimitReached`, `Unreadable`, `CapabilityMissing`; the answer's `OutputLimit`, `EmptyAnswer`,
+`Declined`, `CutOff`, `ContextFull`; and `Failed`. With it, where known, come `TransportError`, `RetryAfter` (when a limit
+opens again) and `Capability`. `Text` says the same in English, for a log. A call that was refused has a code too, in its
+result's `Code`: `IntelligenceAgentToolCode` for what the agent refuses, `IntelligenceToolDispatcher` for the rest. A later
+version may add codes: one a host does not know is a failure.
+
 The history a turn leaves is always well formed: a call that ran says what it gave, a call cut while it ran says its
 effect is not known, a call never started is answered as not run, and a call id a server used twice is made unique.
-A turn the model never answered leaves the history exactly as it was. A session keeps its own copy of its options and
-its history in memory only.
+A turn the model never answered leaves the history exactly as it was. A session keeps its own copy of its options, and
+its history in memory only: the host keeps the conversation, below.
 
 ## A history that is only added to
 
@@ -70,11 +78,68 @@ await foreach (var item in session.RunTurnAsync(new IntelligenceUserTurn("Show m
     Show(item);
 ```
 
+## A conversation that is kept (3.3.0)
+
+The terminal event's `Messages` are what the turn added to the history: a host stores them with the turn, and opens the
+conversation later with all of them. The next request is then the one the first session would have sent, so the model
+takes its thinking back and the service's cache still holds.
+
+```csharp
+store.Append(session.Id, IntelligenceMessageJson.Write(last.Messages, images));   // last: the turn's terminal event
+
+await using var session = runtime.OpenSession(new IntelligenceAgentSessionOptions
+{
+    Provider = claude, Instructions = "...", SessionId = id,
+    History = store.Turns(id).SelectMany(text => IntelligenceMessageJson.Read(text, images)).ToList()
+});
+```
+
+- The application's state is told again only where it changed since the history last told it.
+- The conversation may go on with another model. Thinking of another provider is not sent; an image for a model known not
+  to see is sent as `[image not shown to this model]`, and a part this version could not read likewise in words. The
+  history itself keeps them.
+- A history that is not well formed (a call without its answer) is refused at `OpenSession` with an `ArgumentException`
+  that says what is wrong. Whole turns, from the first or from any later one, are always well formed.
+- The instructions and the tools are the host's and not in the history: with others the conversation goes on, but the
+  model's earlier thinking is let go.
+
+## The host's look at an answer (3.3.0)
+
+`IIntelligenceAnswerReview` is asked before a turn ends with an answer, or without one (`Declined`, `EmptyAnswer`,
+`CutOff`, `OutputLimit`, `ContextFull`). It is given the person's words, the answer, how the model ended and every tool
+call of the turn with its result, and decides:
+
+- `ACCEPT`: the turn ends as it would.
+- `AskAgain(why)`: the model reads `why` and answers once more, with its tools, within the same budget. Once in a turn:
+  `IsAskedAgain` says it was done, and asking a second time fails the turn.
+- `Replace(text)`: the turn completes with the host's words. `Ending` still says how the model ended, for a log; the
+  model's next turn goes on from what the person was told.
+
+```csharp
+public ValueTask<IntelligenceAnswerVerdict> ReviewAsync(IntelligenceTurnRecord turn, CancellationToken cancellationToken)
+{
+    var isGrounded = turn.Calls.Any(call => call.Name == "help_read" && call.Result.IsSucceeded);
+    return new(isGrounded ? IntelligenceAnswerVerdict.ACCEPT
+        : turn.IsAskedAgain ? IntelligenceAnswerVerdict.Replace(SORRY)
+        : IntelligenceAnswerVerdict.AskAgain("Read the help article on this first, or say that you cannot help."));
+}
+```
+
+A streamed answer is on the screen by then: `AnswerReplaced` tells the host to take it off, with the words that stand in
+its place, or with none when the model answers once more. The answer taken back stays in the history, since the model said
+it and its thinking rests on it, as a message with `IsWithdrawn`: its `Words` are empty. A review that throws fails the
+turn, and the answer nobody looked at is withdrawn too.
+
 ## Namespaces (3.0.0)
 
 As in OutWit.Common: `OutWit.Shared.Intelligence.Agent` holds the runtime; `.Interfaces` the session, the runtime, the
 approval broker and the context provider; `.Model` the options, the budget, a person's turn, the events and the
 approval request.
+
+## 3.3.0
+
+A conversation can be kept and opened again, a turn says why it ended in a code, and a host can look at an answer before
+the turn ends with it, as above. Nothing a host wrote for 3.2 has to change.
 
 ## 3.2.0
 

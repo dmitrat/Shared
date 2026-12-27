@@ -23,6 +23,11 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// <summary>
         /// A recorded validation showed it.
         /// </summary>
-        Validated
+        Validated,
+
+        /// <summary>
+        /// The service itself says so of the model.
+        /// </summary>
+        EndpointReported
     }
 }

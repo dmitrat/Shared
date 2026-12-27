@@ -2,6 +2,7 @@ using System;
 using Microsoft.Extensions.Logging;
 using OutWit.Shared.Intelligence.Agent.Interfaces;
 using OutWit.Shared.Intelligence.Agent.Model;
+using OutWit.Shared.Intelligence.Providers.Utils;
 using OutWit.Shared.Intelligence.Tools.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Agent
@@ -77,6 +78,9 @@ namespace OutWit.Shared.Intelligence.Agent
             ArgumentNullException.ThrowIfNull(options.Budget);
             if (WhyNot(options.Budget) is { } why)
                 throw new ArgumentOutOfRangeException(nameof(options), why);
+
+            if (IntelligenceConversationCheck.HistoryProblem(options.History) is { } problem)
+                throw new ArgumentException($"the history is not well formed: {problem}", nameof(options));
 
             // The session keeps its own copy: options changed after it opened change nothing in it.
             return new IntelligenceAgentSession(options.Clone(), m_registry, m_dispatcher, m_logger);

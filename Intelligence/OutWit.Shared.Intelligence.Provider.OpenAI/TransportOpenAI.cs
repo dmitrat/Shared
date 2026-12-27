@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -24,6 +25,12 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         #region Constants
 
         private const string JSON = "application/json";
+
+        // The codes and words a request longer than the model's context is refused with: OpenAI's own, llama.cpp's, and what
+        // vLLM and the servers after it say. They are looked for in the error's beginning and go no further.
+        private static readonly string[] TOO_LONG = ["context_length_exceeded", "exceed_context_size", "maximum context length"];
+
+        private const int MAXIMUM_ERROR_BYTES = 64 * 1024;
 
         #endregion
 
@@ -58,7 +65,20 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         /// <summary>
         /// Posts a request and reads its answer whole.
         /// </summary>
-        public async Task<string> PostAsync(string? label, string url, string body, CancellationToken cancellationToken)
+        public Task<string> PostAsync(string? label, string url, string body, CancellationToken cancellationToken)
+        {
+            return AskAsync(label, url, body, cancellationToken);
+        }
+
+        /// <summary>
+        /// Gets an answer and reads it whole.
+        /// </summary>
+        public Task<string> GetAsync(string? label, string url, CancellationToken cancellationToken)
+        {
+            return AskAsync(label, url, null, cancellationToken);
+        }
+
+        private async Task<string> AskAsync(string? label, string url, string? body, CancellationToken cancellationToken)
         {
             using var answer = await SendAsync(label, url, body, cancellationToken).ConfigureAwait(false);
             try
@@ -95,7 +115,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         /// </summary>
         public TimeSpan RequestTimeout => m_connection.RequestTimeout;
 
-        private async Task<AnswerOpenAI> SendAsync(string? label, string url, string body, CancellationToken cancellationToken)
+        private async Task<AnswerOpenAI> SendAsync(string? label, string url, string? body, CancellationToken cancellationToken)
         {
             var key = await m_keys.GetKeyAsync(cancellationToken).ConfigureAwait(false);
             if (key is not null && key.Any(char.IsControl))
@@ -109,7 +129,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 var started = DateTimeOffset.UtcNow;
                 var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(m_connection.RequestTimeout);
-                using var message = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body, Encoding.UTF8, JSON) };
+                using var message = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, url);
+                if (body is not null)
+                    message.Content = new StringContent(body, Encoding.UTF8, JSON);
                 if (!string.IsNullOrWhiteSpace(key))
                     message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.Trim());
 
@@ -143,17 +165,19 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 if (response.IsSuccessStatusCode)
                     return new AnswerOpenAI(response, timeout);
 
-                timeout.Dispose();
+                using (timeout)
                 using (response)
                 {
-                    // Vendor error bodies can echo request content; only the status leaves this boundary.
+                    // Vendor error bodies can echo request content; only the status leaves this boundary, and whether the
+                    // request did not fit.
                     if (IsTransient(status) && attempt < m_connection.MaximumRetries)
                     {
-                        await m_delay(RetryAfter(response) ?? Backoff(attempt), cancellationToken).ConfigureAwait(false);
+                        await m_delay(Shorter(RetryAfter(response), IntelligenceProviderOpenAI.MAXIMUM_RETRY_AFTER) ?? Backoff(attempt), cancellationToken).ConfigureAwait(false);
                         continue;
                     }
 
-                    throw new IntelligenceTransportException(label, Classify(status), status);
+                    throw new IntelligenceTransportException(label, Classify(status), status, RetryAfter(response),
+                        await IsTooLongAsync(response, timeout.Token).ConfigureAwait(false));
                 }
             }
         }
@@ -182,8 +206,35 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
         }
 
-        // The service's wait, said as seconds or as a date, within the longest the provider waits; one already past is
-        // the provider's own backoff.
+        // Whether a request was refused for not fitting the model's context: told from the error's beginning, which stays
+        // here. An error that cannot be read says nothing of it.
+        private static async Task<bool> IsTooLongAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        {
+            if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+                return true;
+
+            if (response.StatusCode != HttpStatusCode.BadRequest)
+                return false;
+
+            try
+            {
+                using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                var beginning = new byte[MAXIMUM_ERROR_BYTES];
+                var length = 0;
+                int read;
+                while (length < beginning.Length && (read = await stream.ReadAsync(beginning, length, beginning.Length - length, cancellationToken).ConfigureAwait(false)) > 0)
+                    length += read;
+
+                var text = Encoding.UTF8.GetString(beginning, 0, length);
+                return TOO_LONG.Any(words => text.Contains(words, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
+        // The service's wait, said as seconds or as a date; one already past is none.
         private static TimeSpan? RetryAfter(HttpResponseMessage response)
         {
             var header = response.Headers.RetryAfter;
@@ -191,10 +242,13 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             if (wait is null)
                 return null;
 
-            if (wait.Value < TimeSpan.Zero)
-                return null;
+            return wait.Value < TimeSpan.Zero ? null : wait;
+        }
 
-            return wait.Value > IntelligenceProviderOpenAI.MAXIMUM_RETRY_AFTER ? IntelligenceProviderOpenAI.MAXIMUM_RETRY_AFTER : wait.Value;
+        private static TimeSpan? Shorter(TimeSpan? wait, TimeSpan longest)
+        {
+            return wait > longest ? longest : wait;
+
         }
 
         private static TimeSpan Backoff(int attempt)

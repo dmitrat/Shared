@@ -24,6 +24,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
 
         private const string ANSWER = """{"model":"claude-opus-5-6","stop_reason":"end_turn","content":[{"type":"text","text":"Fine."}],"usage":{"input_tokens":42,"output_tokens":17}}""";
 
+        // The marks of the service's cache move with the conversation's end, and are not part of what the thinking is held to.
+        private const string CACHED = ""","cache_control":{"type":"ephemeral"}""";
+
         private const string THINKING = """[{"at":0,"block":{"type":"thinking","thinking":"","signature":"sig-1"}}]""";
 
         #endregion
@@ -41,7 +44,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
                 var request = Conversation();
                 request.Messages = said.Take(count).ToList();
                 await Provider(handler, "claude-opus-5-6").ConverseAsync(request);
-                requests.Add(JsonDocument.Parse(handler.RequestJson).RootElement);
+                requests.Add(JsonDocument.Parse(handler.RequestJson.Replace(CACHED, string.Empty)).RootElement);
             }
 
             for (var index = 1; index < requests.Count; index++)

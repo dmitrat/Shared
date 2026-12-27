@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -14,7 +18,8 @@ namespace OutWit.Shared.Intelligence.Agent
     /// What the model was told of the application's state, and what it is told now. The state stays in the history where
     /// it was said, so what was said is never taken back or changed: each turn adds what is new, says in a few words what
     /// has not changed, and names what is no longer there, or the model would go on from the old. One of these belongs to
-    /// a session; a turn works on its copy, which becomes the session's with the history the turn leaves.
+    /// a session; a turn works on its copy, which becomes the session's with the history the turn leaves. What a message
+    /// told is marked in it, so a session opened with a kept history goes on from there.
     /// </summary>
     internal sealed class IntelligenceAgentState
     {
@@ -28,16 +33,32 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private const string GONE = "not known now";
 
+        private const int PRINT_LENGTH = 16;
+
         #endregion
 
         #region Fields
 
-        // By the provider's place in the session's options: the text it was last told with, and the name it said it under.
-        private readonly Dictionary<int, (string Name, string Text)> m_told = [];
+        // By the provider's id: the print of the text the model was last told of it.
+        private readonly Dictionary<string, string> m_told = new(StringComparer.Ordinal);
 
         #endregion
 
         #region Functions
+
+        /// <summary>
+        /// What the messages of a history told: only what is still said in them, so one cut short tells the rest anew.
+        /// </summary>
+        /// <param name="history">The messages, in order.</param>
+        /// <returns>The state told.</returns>
+        public static IntelligenceAgentState Of(IReadOnlyList<IntelligenceMessage> history)
+        {
+            var state = new IntelligenceAgentState();
+            foreach (var mark in history.SelectMany(message => message.Parts).OfType<IntelligenceTextPart>().Where(part => part.IsContext).Select(part => part.ContextMark))
+                state.Take(mark);
+
+            return state;
+        }
 
         /// <summary>
         /// Reads the state and says what of it the model has not been told.
@@ -52,46 +73,51 @@ namespace OutWit.Shared.Intelligence.Agent
             ILogger? logger, CancellationToken token)
         {
             var lines = new StringBuilder();
+            var mark = new JsonObject();
+            var gone = new SortedSet<string>(m_told.Keys, StringComparer.Ordinal);
+            var asked = new HashSet<string>(StringComparer.Ordinal);
             var seen = 0;
-            var isChanged = false;
-            for (var place = 0; place < providers.Count; place++)
+            foreach (var provider in providers)
             {
-                var snapshot = await SnapshotAsync(providers[place], sessionId, logger, token).ConfigureAwait(false);
+                var snapshot = await SnapshotAsync(provider, sessionId, logger, token).ConfigureAwait(false);
                 var text = snapshot?.Text?.Trim();
+                var key = KeyOf(provider, asked);
                 if (snapshot is null || string.IsNullOrEmpty(text))
-                {
-                    if (!m_told.Remove(place, out var gone))
-                        continue;
-
-                    isChanged = true;
-                    lines.Append('[').Append(gone.Name).Append("] ").Append(GONE).Append('\n');
                     continue;
-                }
 
                 seen++;
+                gone.Remove(key);
                 lines.Append('[').Append(snapshot.ProviderId).Append(" r").Append(snapshot.Revision).Append("] ");
 
                 // The text decides, not the revision: a provider that forgets to count its changes is still told of rightly.
-                if (m_told.TryGetValue(place, out var told) && string.Equals(told.Text, text, StringComparison.Ordinal))
+                var print = PrintOf(text);
+                if (m_told.TryGetValue(key, out var told) && string.Equals(told, print, StringComparison.Ordinal))
                 {
                     lines.Append(UNCHANGED).Append('\n');
                     continue;
                 }
 
                 // What the limit left no room for was not told, and is told as soon as there is.
-                isChanged = true;
                 var room = Math.Max(limit - lines.Length, 0);
                 lines.Append(IntelligenceAgentTurn.Cut(text, room)).Append('\n');
-                if (room > 0)
-                    m_told[place] = (snapshot.ProviderId, text);
-                else
-                    m_told.Remove(place);
+                mark[key] = room > 0 ? print : null;
+            }
+
+            foreach (var key in gone)
+            {
+                lines.Append('[').Append(key).Append("] ").Append(GONE).Append('\n');
+                mark[key] = null;
             }
 
             if (lines.Length == 0)
                 return (null, 0);
 
-            return (new IntelligenceTextPart(isChanged ? STATE + lines.ToString().TrimEnd() : SAME) { IsContext = true }, seen);
+            if (mark.Count == 0)
+                return (new IntelligenceTextPart(SAME) { IsContext = true }, seen);
+
+            var said = new IntelligenceTextPart(STATE + lines.ToString().TrimEnd()) { IsContext = true, ContextMark = mark.ToJsonString() };
+            Take(said.ContextMark);
+            return (said, seen);
         }
 
         /// <summary>
@@ -105,6 +131,43 @@ namespace OutWit.Shared.Intelligence.Agent
                 copy.m_told[pair.Key] = pair.Value;
 
             return copy;
+        }
+
+        // What a message marked as told: a print for what it said, nothing for what it said is not known. A mark that is not
+        // one of these tells nothing, and the state is told anew.
+        private void Take(string? mark)
+        {
+            if (mark is null)
+                return;
+
+            try
+            {
+                foreach (var (key, print) in JsonNode.Parse(mark) as JsonObject ?? [])
+                {
+                    if (print is JsonValue value && value.TryGetValue<string>(out var told))
+                        m_told[key] = told;
+                    else
+                        m_told.Remove(key);
+                }
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        // The provider's id; a second provider of the same id has its place among them beside it.
+        private static string KeyOf(IIntelligenceContextProvider provider, HashSet<string> asked)
+        {
+            var key = provider.Id;
+            for (var place = 2; !asked.Add(key); place++)
+                key = $"{provider.Id}#{place}";
+
+            return key;
+        }
+
+        private static string PrintOf(string text)
+        {
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..PRINT_LENGTH];
         }
 
         // A provider that fails, or gives up on its own, is left out; the turn goes on without it.

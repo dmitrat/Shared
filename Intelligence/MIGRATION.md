@@ -1,5 +1,23 @@
 # Moving to Shared.Intelligence 3.x
 
+## From 3.2 to 3.3: conversations are kept, turns say why they ended
+
+Everything is added; nothing needs to be rewritten. What a host may notice:
+
+- **Claude's prompt cache is on.** Conversations ask Claude to keep the tools, the instructions and the messages so far:
+  the first request writes them at a quarter more than plain input, the later ones read them at a tenth or less. A host
+  whose conversations are one request long turns it off (`IntelligenceConnection.IsPromptCached = false`).
+- `IntelligenceAgentEvent.Ending` says why a turn ended. `Text` stays, in English, and its wording is for a log: a host
+  that compared it now has the code.
+- `IntelligenceConversationStopKind.ContextFull`, `IntelligenceAgentEventKind.AnswerReplaced` and
+  `IntelligenceCapabilitySource.EndpointReported` are new members of enumerations a host may switch over. The first is an
+  answer that filled the model's context, `Incomplete` before; the second comes only with a review.
+- **The text of `IntelligenceMessageJson` is a promise.** What a version writes, every later one reads; its tests hold a
+  text of the first format that never changes.
+
+`OutWit.Shared.Intelligence.Provider.OpenAI` goes from 3.1 to 3.3: it had no 3.2. `OutWit.Shared.Intelligence.Tools` stays
+at 3.1. The packages work together in any mix that resolves to `Providers` 3.3.
+
 ## From 3.1 to 3.2: the history is only added to
 
 3.1 took the application's state out of a turn's words once the turn was over, on purpose, and its README said so.
@@ -38,8 +56,10 @@ Every public type and where it lives in 3.x:
 | `IntelligenceCapabilityException` | `OutWit.Shared.Intelligence.Providers.Exceptions` |
 | `IntelligenceEnvelopeException` | `OutWit.Shared.Intelligence.Providers.Exceptions` |
 | `IntelligenceTransportException` | `OutWit.Shared.Intelligence.Providers.Exceptions` |
+| `IIntelligenceAttachments` | `OutWit.Shared.Intelligence.Providers.Interfaces` |
 | `IIntelligenceConversationProvider` | `OutWit.Shared.Intelligence.Providers.Interfaces` |
 | `IIntelligenceKeySource` | `OutWit.Shared.Intelligence.Providers.Interfaces` |
+| `IIntelligenceModelCatalog` | `OutWit.Shared.Intelligence.Providers.Interfaces` |
 | `IIntelligenceProvider` | `OutWit.Shared.Intelligence.Providers.Interfaces` |
 | `IIntelligenceProviderFactory` | `OutWit.Shared.Intelligence.Providers.Interfaces` |
 | `IIntelligenceProviderPlugin` | `OutWit.Shared.Intelligence.Providers.Interfaces` |
@@ -55,6 +75,8 @@ Every public type and where it lives in 3.x:
 | `IntelligenceDescriptor` | `OutWit.Shared.Intelligence.Providers.Model` |
 | `IntelligenceImagePart` | `OutWit.Shared.Intelligence.Providers.Model` |
 | `IntelligenceMessage` | `OutWit.Shared.Intelligence.Providers.Model` |
+| `IntelligenceModelInfo` | `OutWit.Shared.Intelligence.Providers.Model` |
+| `IntelligenceModelList` | `OutWit.Shared.Intelligence.Providers.Model` |
 | `IntelligencePart` | `OutWit.Shared.Intelligence.Providers.Model` |
 | `IntelligenceReasoning` | `OutWit.Shared.Intelligence.Providers.Model` |
 | `IntelligenceRequest` | `OutWit.Shared.Intelligence.Providers.Model` |
@@ -70,8 +92,11 @@ Every public type and where it lives in 3.x:
 | `IntelligenceToolDeclaration` | `OutWit.Shared.Intelligence.Providers.Model` |
 | `IntelligenceToolResultPart` | `OutWit.Shared.Intelligence.Providers.Model` |
 | `IntelligenceTransportErrorCode` | `OutWit.Shared.Intelligence.Providers.Model` |
+| `IntelligenceUnreadPart` | `OutWit.Shared.Intelligence.Providers.Model` |
 | `IntelligenceUsage` | `OutWit.Shared.Intelligence.Providers.Model` |
+| `IntelligenceAddress` | `OutWit.Shared.Intelligence.Providers.Utils` |
 | `IntelligenceConversationCheck` | `OutWit.Shared.Intelligence.Providers.Utils` |
+| `IntelligenceMessageJson` | `OutWit.Shared.Intelligence.Providers.Utils` |
 | `IntelligenceModelId` | `OutWit.Shared.Intelligence.Providers.Utils` |
 
 ## OutWit.Shared.Intelligence.Tools
@@ -115,14 +140,21 @@ Every public type and where it lives in 3.x:
 | Type | Namespace |
 |---|---|
 | `IntelligenceAgentRuntime` | `OutWit.Shared.Intelligence.Agent` |
+| `IntelligenceAgentToolCode` | `OutWit.Shared.Intelligence.Agent` |
 | `IIntelligenceAgentRuntime` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IIntelligenceAgentSession` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
+| `IIntelligenceAnswerReview` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IIntelligenceApprovalBroker` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IIntelligenceContextProvider` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IntelligenceAgentBudget` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentEvent` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentEventKind` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentSessionOptions` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceAnswerVerdict` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceAnswerVerdictKind` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceApprovalRequest` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceContextSnapshot` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceTurnCall` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceTurnEnding` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceTurnRecord` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceUserTurn` | `OutWit.Shared.Intelligence.Agent.Model` |

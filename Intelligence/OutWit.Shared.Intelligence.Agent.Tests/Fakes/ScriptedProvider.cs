@@ -97,7 +97,7 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
 
     public TimeSpan? Delay { get; set; }
 
-    public IntelligenceCapabilities Capabilities => IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));
+    public IntelligenceCapabilities Capabilities { get; init; } = IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));
 
     public string ProviderKey => "scripted";
 

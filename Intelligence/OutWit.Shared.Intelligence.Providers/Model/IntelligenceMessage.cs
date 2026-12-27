@@ -44,7 +44,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         {
             return modelBase is IntelligenceMessage other && string.Equals(Id, other.Id, StringComparison.Ordinal) && Role == other.Role &&
                    string.Equals(Continuation, other.Continuation, StringComparison.Ordinal) &&
-                   string.Equals(ContinuationProvider, other.ContinuationProvider, StringComparison.Ordinal) &&
+                   string.Equals(ContinuationProvider, other.ContinuationProvider, StringComparison.Ordinal) && IsWithdrawn == other.IsWithdrawn &&
                    Parts.Count == other.Parts.Count && Parts.Zip(other.Parts).All(pair => pair.First.Is(pair.Second, tolerance));
         }
 
@@ -54,7 +54,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             return new IntelligenceMessage
             {
                 Id = Id, Role = Role, Parts = Parts.Select(part => (IntelligencePart)part.Clone()).ToList(),
-                Continuation = Continuation, ContinuationProvider = ContinuationProvider
+                Continuation = Continuation, ContinuationProvider = ContinuationProvider, IsWithdrawn = IsWithdrawn
             };
         }
 
@@ -88,6 +88,11 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         public string? ContinuationProvider { get; set; }
 
         /// <summary>
+        /// Whether the application took the message back: the model said it and still reads it, and a person is not shown it.
+        /// </summary>
+        public bool IsWithdrawn { get; set; }
+
+        /// <summary>
         /// The tool calls of the message, in order.
         /// </summary>
         public IReadOnlyList<IntelligenceToolCallPart> ToolCalls => Parts.OfType<IntelligenceToolCallPart>().ToList();
@@ -100,9 +105,10 @@ namespace OutWit.Shared.Intelligence.Providers.Model
 
         /// <summary>
         /// What the one who speaks says, for a host that shows the conversation: the text parts, joined, without the
-        /// application's state (<see cref="IntelligenceTextPart.IsContext"/>).
+        /// application's state (<see cref="IntelligenceTextPart.IsContext"/>); empty for a message taken back
+        /// (<see cref="IsWithdrawn"/>).
         /// </summary>
-        public string Words => string.Concat(Parts.OfType<IntelligenceTextPart>().Where(part => !part.IsContext).Select(part => part.Text));
+        public string Words => IsWithdrawn ? string.Empty : string.Concat(Parts.OfType<IntelligenceTextPart>().Where(part => !part.IsContext).Select(part => part.Text));
 
         #endregion
     }

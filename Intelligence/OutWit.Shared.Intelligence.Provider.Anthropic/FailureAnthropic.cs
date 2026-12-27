@@ -22,6 +22,10 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         // The part of the refusal its documentation promises to keep.
         private const string BOUND = "bound to a different conversation";
 
+        // The refusal of a request longer than the model's context has no code of its own, and its documentation does not
+        // give its words: these are the ones it is known by, and another wording is a refusal like any other.
+        private const string TOO_LONG = "prompt is too long";
+
         #endregion
 
         #region Functions
@@ -33,9 +37,11 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         /// <param name="label">The request's label.</param>
         /// <param name="exception">The exception.</param>
         /// <param name="started">When the request was sent.</param>
+        /// <param name="retryAfter">How long the service's last answer asked to wait; null when it did not.</param>
         /// <param name="cancellationToken">The caller's: telling a timeout from a cancellation.</param>
         /// <returns>The failure; null for an exception that is not the SDK's, a cancellation the caller asked for included.</returns>
-        public static Exception? Of(ILogger logger, string? label, Exception exception, DateTimeOffset started, CancellationToken cancellationToken)
+        public static Exception? Of(ILogger logger, string? label, Exception exception, DateTimeOffset started, TimeSpan? retryAfter,
+            CancellationToken cancellationToken)
         {
             var duration = (DateTimeOffset.UtcNow - started).TotalMilliseconds;
             switch (exception)
@@ -43,7 +49,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 case AnthropicApiException api:
                     var status = (int)api.StatusCode;
                     logger.LogInformation("Claude HTTP response: status {StatusCode} after {DurationMs} ms", status, duration);
-                    return new IntelligenceTransportException(label, Classify(status), status);
+                    return new IntelligenceTransportException(label, Classify(status), status, retryAfter, IsTooLong(api));
 
                 case AnthropicSseException sse:
                     // An error said inside a stream: its kind is known, its words are not passed on.
@@ -76,6 +82,13 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         {
             return exception is AnthropicApiException { StatusCode: HttpStatusCode.BadRequest } api &&
                    api.ResponseBody?.Contains(BOUND, StringComparison.OrdinalIgnoreCase) == true;
+        }
+
+        // The request does not fit: the model's context, or the most bytes the service takes.
+        private static bool IsTooLong(AnthropicApiException api)
+        {
+            return api.StatusCode == HttpStatusCode.RequestEntityTooLarge ||
+                   api.StatusCode == HttpStatusCode.BadRequest && api.ResponseBody?.Contains(TOO_LONG, StringComparison.OrdinalIgnoreCase) == true;
         }
 
         private static IntelligenceTransportErrorCode Classify(int status)

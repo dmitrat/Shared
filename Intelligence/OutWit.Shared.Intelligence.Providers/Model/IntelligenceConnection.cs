@@ -43,6 +43,17 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         {
             if (!IntelligenceModelId.IsValid(ModelId))
                 return "The model name is missing or malformed.";
+
+            return ServiceProblem();
+        }
+
+        /// <summary>
+        /// Why the connection's service cannot be asked, whatever the model: what a connection must hold to list its
+        /// models, before one is chosen.
+        /// </summary>
+        /// <returns>The reason, in one line, or null.</returns>
+        public string? ServiceProblem()
+        {
             if (MaximumRetries < 0 || MaximumRetries > MAXIMUM_RETRIES)
                 return $"Retries must be between 0 and {MAXIMUM_RETRIES}.";
             if (RequestTimeout <= TimeSpan.Zero)
@@ -62,13 +73,13 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             return modelBase is IntelligenceConnection other &&
                    string.Equals(BaseUrl, other.BaseUrl, StringComparison.Ordinal) &&
                    string.Equals(ModelId, other.ModelId, StringComparison.Ordinal) &&
-                   MaximumRetries.Is(other.MaximumRetries) && RequestTimeout.Equals(other.RequestTimeout);
+                   MaximumRetries.Is(other.MaximumRetries) && RequestTimeout.Equals(other.RequestTimeout) && IsPromptCached == other.IsPromptCached;
         }
 
         /// <inheritdoc />
         public override IntelligenceConnection Clone()
         {
-            return new IntelligenceConnection { BaseUrl = BaseUrl, ModelId = ModelId, MaximumRetries = MaximumRetries, RequestTimeout = RequestTimeout };
+            return new IntelligenceConnection { BaseUrl = BaseUrl, ModelId = ModelId, MaximumRetries = MaximumRetries, RequestTimeout = RequestTimeout, IsPromptCached = IsPromptCached };
         }
 
         #endregion
@@ -94,6 +105,13 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// How long one attempt may take.
         /// </summary>
         public TimeSpan RequestTimeout { get; set; } = DEFAULT_REQUEST_TIMEOUT;
+
+        /// <summary>
+        /// Whether a conversation asks its service to keep what a next request begins with (the tools, the instructions, the
+        /// messages so far), where the service wants to be asked: read again it costs a small part of its price, and keeping
+        /// it a little more than its price. A service that does so by itself, or not at all, is not told.
+        /// </summary>
+        public bool IsPromptCached { get; set; } = true;
 
         #endregion
     }

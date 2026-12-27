@@ -36,7 +36,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private readonly IntelligenceAgentOperations m_operations = new();
 
-        private IntelligenceAgentHistory m_history = new();
+        private IntelligenceAgentHistory m_history;
 
         private CancellationTokenSource? m_running;
 
@@ -54,6 +54,8 @@ namespace OutWit.Shared.Intelligence.Agent
             m_offer = new IntelligenceAgentOffer(registry, options);
             m_dispatcher = dispatcher;
             m_logger = logger;
+            m_history = IntelligenceAgentHistory.Of(options.History, options.Provider.Capabilities);
+            Id = string.IsNullOrWhiteSpace(options.SessionId) ? Guid.NewGuid().ToString("N") : options.SessionId;
         }
 
         #endregion
@@ -179,7 +181,7 @@ namespace OutWit.Shared.Intelligence.Agent
         }
 
         /// <inheritdoc />
-        public string Id { get; } = Guid.NewGuid().ToString("N");
+        public string Id { get; }
 
         /// <inheritdoc />
         public bool IsBusy

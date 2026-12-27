@@ -25,7 +25,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
     /// categorized failure: OpenAI's own service, or a server people run themselves (Ollama, LM Studio, vLLM,
     /// llama.cpp). The key is optional; vendor error bodies and the key never leave it, logs carry metrics only.
     /// </summary>
-    public sealed class IntelligenceProviderOpenAI : IIntelligenceStreamingProvider
+    public sealed class IntelligenceProviderOpenAI : IIntelligenceStreamingProvider, IIntelligenceModelCatalog
     {
         #region Constants
 
@@ -65,6 +65,10 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         private const string OPENAI_HOST = "api.openai.com";
 
         private const string CHAT = "/chat/completions";
+
+        private const string MODELS = "/models";
+
+        private const string MODELS_LABEL = "models";
 
         // What OpenAI's own service is known to do; a compatible server is known only to hold a conversation.
         private static readonly IntelligenceCapabilities OPENAI_CAPABILITIES = IntelligenceCapabilities.Known(
@@ -263,7 +267,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 {
                     return await ask(efforts[step]).ConfigureAwait(false);
                 }
-                catch (IntelligenceTransportException exception) when (exception.StatusCode == (int)HttpStatusCode.BadRequest && step + 1 < efforts.Count)
+                catch (IntelligenceTransportException exception) when (exception.StatusCode == (int)HttpStatusCode.BadRequest && !exception.IsContextFull && step + 1 < efforts.Count)
                 {
                     m_logger.LogInformation("The service refused the effort {Effort}; asked again with {Next}", efforts[step], efforts[step + 1]);
                 }
@@ -320,7 +324,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         /// <inheritdoc />
         public IntelligenceDescriptor Descriptor => new IntelligenceDescriptor
         {
-            ProviderKey = PROVIDER_KEY, DisplayName = DISPLAY_NAME, DefaultModelId = m_connection.ModelId
+            ProviderKey = PROVIDER_KEY, DisplayName = DISPLAY_NAME, DefaultModelId = m_connection.ModelId, IsHosted = IntelligenceAddress.IsHosted(BaseUrl())
         };
 
         #endregion
@@ -367,6 +371,48 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             var assembler = new IntelligenceStreamAssembler(request.CorrelationId);
             await foreach (var item in StreamReaderOpenAI.ReadAsync(stream, assembler, answer.Timeout, m_transport.RequestTimeout, m_transport.MaximumResponseBytes, cancellationToken).ConfigureAwait(false))
                 yield return item;
+        }
+
+        #endregion
+
+        #region IIntelligenceModelCatalog
+
+        /// <inheritdoc />
+        public async Task<IntelligenceModelList> ListAsync(CancellationToken cancellationToken = default)
+        {
+            if (m_connection.ServiceProblem() is not null)
+                return IntelligenceModelList.Failed(IntelligenceTransportErrorCode.NotConfigured);
+
+            try
+            {
+                var text = await m_transport.GetAsync(MODELS_LABEL, BaseUrl() + MODELS, cancellationToken).ConfigureAwait(false);
+                return IntelligenceModelList.Of(Models(text));
+            }
+            catch (IntelligenceTransportException exception)
+            {
+                return IntelligenceModelList.Failed(exception.Code, exception.StatusCode);
+            }
+            catch (Exception exception) when (exception is IntelligenceEnvelopeException or JsonException or InvalidOperationException or KeyNotFoundException)
+            {
+                return IntelligenceModelList.Unreadable();
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task<IntelligenceModelInfo?> FindAsync(string modelId, CancellationToken cancellationToken = default)
+        {
+            var list = await ListAsync(cancellationToken).ConfigureAwait(false);
+            return list.Models.FirstOrDefault(model => string.Equals(model.Id, modelId, StringComparison.Ordinal));
+        }
+
+        // The protocol lists names and nothing of what a model can do: that stays not known.
+        private static List<IntelligenceModelInfo> Models(string text)
+        {
+            using var document = JsonDocument.Parse(text);
+            return document.RootElement.GetProperty("data").EnumerateArray()
+                .Select(model => model.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null)
+                .Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => new IntelligenceModelInfo { Id = id!, DisplayName = id! })
+                .OrderBy(model => model.Id, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         #endregion

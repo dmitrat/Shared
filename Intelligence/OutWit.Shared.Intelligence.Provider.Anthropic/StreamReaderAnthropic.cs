@@ -103,7 +103,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     var continuation = m_kept.Count == 0 ? null : m_kept.ToJsonString();
                     var answered = m_assembler.Completed(ConversationWireAnthropic.StopOf(m_stop), m_model, continuation, IntelligenceProviderAnthropic.PROVIDER_KEY);
 
-                    // An answer cut short keeps no thinking: what it would be given back with is not the answer the thinking was for.
+                    // An answer that broke off keeps no thinking: a part it stood beside may be missing.
                     if (answered.Response is { Stop: IntelligenceConversationStopKind.Incomplete } cut)
                     {
                         cut.Message.Continuation = null;

@@ -26,6 +26,16 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         private const string BLOCK = "block";
 
+        private const string CONTENT = "content";
+
+        // What asks the service to keep all that comes before it, and it, for a next request that begins the same.
+        private const string CACHE_CONTROL = "cache_control";
+
+        // The person's turns marked so: the last one, for the next request to find, and the one before it, which the last
+        // request marked. The service looks back for what it kept no further than twenty blocks, and one round of many
+        // calls adds more.
+        private const int MARKED_TURNS = 2;
+
         #endregion
 
         #region Functions
@@ -33,8 +43,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         /// <summary>
         /// The request's parameters.
         /// </summary>
+        /// <param name="request">The request.</param>
+        /// <param name="model">The model it goes to.</param>
+        /// <param name="isCached">Whether the service is asked to keep what the next request begins with.</param>
+        /// <returns>The parameters.</returns>
         /// <exception cref="IntelligenceCapabilityException">A final schema with tools.</exception>
-        public static MessageCreateParams Parameters(IntelligenceConversationRequest request, string model)
+        public static MessageCreateParams Parameters(IntelligenceConversationRequest request, string model, bool isCached)
         {
             if (!string.IsNullOrWhiteSpace(request.AnswerSchema) && request.Tools.Count > 0)
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.StructuredOutputWithTools);
@@ -44,23 +58,33 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             if (choice.Kind is IntelligenceToolChoiceKind.Required or IntelligenceToolChoiceKind.Specific && !ThinkingPolicyAnthropic.TakesForcedChoice(model))
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.ToolChoice);
 
+            var turns = Turns(request.Messages);
+            var tools = request.Tools
+                .Select(tool => new JsonObject { ["name"] = tool.Name, ["description"] = tool.Description, ["input_schema"] = JsonNode.Parse(tool.InputSchema) }).ToList();
+            var hasInstructions = !string.IsNullOrEmpty(request.Instructions);
+            if (isCached)
+            {
+                // The service reads the tools, then the instructions, then the messages: a mark on the instructions keeps the
+                // tools too.
+                if (!hasInstructions)
+                    Mark(tools.LastOrDefault());
+
+                foreach (var turn in turns.Where(turn => turn["role"]?.GetValue<string>() == "user").TakeLast(MARKED_TURNS))
+                    Mark((turn[CONTENT] as JsonArray)?.LastOrDefault() as JsonObject);
+            }
+
             var parameters = new MessageCreateParams
             {
-                Model = model, MaxTokens = request.MaximumOutputTokens, System = request.Instructions,
-                Messages = Turns(request.Messages).Select(turn => new MessageParam(Element(turn))).ToList()
+                Model = model, MaxTokens = request.MaximumOutputTokens, Messages = turns.Select(turn => new MessageParam(Element(turn))).ToList()
             };
-
-            if (request.Tools.Count > 0)
-            {
+            if (hasInstructions)
                 parameters = parameters with
                 {
-                    Tools = request.Tools.Select(tool => new ToolUnion(Element(new JsonObject
-                    {
-                        ["name"] = tool.Name, ["description"] = tool.Description, ["input_schema"] = JsonNode.Parse(tool.InputSchema)
-                    }))).ToList(),
-                    ToolChoice = new ToolChoice(Element(Choice(choice)))
+                    System = isCached ? new List<TextBlockParam> { new() { Text = request.Instructions, CacheControl = new CacheControlEphemeral() } } : request.Instructions
                 };
-            }
+
+            if (tools.Count > 0)
+                parameters = parameters with { Tools = tools.Select(tool => new ToolUnion(Element(tool))).ToList(), ToolChoice = new ToolChoice(Element(Choice(choice))) };
 
             if (!string.IsNullOrWhiteSpace(request.AnswerSchema))
                 parameters = parameters with { OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = IntelligenceProviderAnthropic.Schema(request.AnswerSchema) } } };
@@ -129,7 +153,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         /// <summary>
         /// The model's message with the thinking that came with it, kept for the provider to be given back. An answer
-        /// cut short keeps none: what it would be given back with is not the answer the thinking was for.
+        /// that reached its limit keeps it too; one that broke off (Incomplete) comes here without it, since a part it
+        /// stood beside may be missing.
         /// </summary>
         public static IntelligenceMessage Assistant(List<IntelligencePart> parts, JsonArray thinking)
         {
@@ -160,6 +185,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 "tool_use" => IntelligenceConversationStopKind.ToolCalls,
                 "max_tokens" => IntelligenceConversationStopKind.OutputLimit,
                 "refusal" => IntelligenceConversationStopKind.Refused,
+                "model_context_window_exceeded" => IntelligenceConversationStopKind.ContextFull,
                 _ => IntelligenceConversationStopKind.Incomplete
             };
         }
@@ -319,6 +345,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 IntelligenceToolChoiceKind.Specific => new JsonObject { ["type"] = "tool", ["name"] = choice.Name },
                 _ => new JsonObject { ["type"] = "auto" }
             };
+        }
+
+        private static void Mark(JsonObject? block)
+        {
+            if (block is not null)
+                block[CACHE_CONTROL] = new JsonObject { ["type"] = "ephemeral" };
         }
 
         private static JsonElement Element(JsonNode node)

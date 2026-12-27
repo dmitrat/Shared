@@ -56,10 +56,24 @@ a server sends without an id gets one of its own, unique in the conversation. An
 with its category (`rate_limit` as `Throttled`, `server_error` as `Unavailable`, any other as `Rejected`); a stream
 line longer than 4 MB is refused while it is read, and a body that breaks off after its headers is `Network`.
 
+## The models and the reasons (3.3.0)
+
+The provider is an `IIntelligenceModelCatalog` over `GET {base}/models`. An OpenAI-compatible service gives names and
+nothing more, so a model's context and capabilities stay unknown; the list, or why there is none (the key refused, nobody
+at the address, an answer that is no list of models), is how a host checks a connection. `Descriptor.IsHosted` is false
+for an address of this machine or its network. A limit says how long to wait where the service did, in full, however long
+the retries waited themselves; a conversation the service refused as too long says so (`IsContextFull`), and is not asked
+again with less effort. A server that cuts a long prompt instead of refusing it (Ollama) says nothing.
+
 ## Namespaces (3.0.0)
 
 The provider, its factory and its plugin stay in this package's root namespace; the contract's types moved by kind
 (`OutWit.Shared.Intelligence.Providers.Interfaces`, `.Model`, `.Exceptions`, `.Utils`).
+
+## 3.3.0
+
+The models and the reasons, as above; there was no 3.2 of this package. OpenAI's own cache needs no marks and is counted
+as before.
 
 ## 3.1.0
 
