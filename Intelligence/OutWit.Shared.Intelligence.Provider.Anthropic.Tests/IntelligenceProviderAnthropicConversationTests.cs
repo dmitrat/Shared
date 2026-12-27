@@ -87,7 +87,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
                         new { type = "tool_use", id = "toolu_a", name = "weather", input = new { city = "Haifa" } },
                         new { type = "tool_use", id = "toolu_b", name = "weather", input = new { city = "Acre" } }
                     },
-                    usage = new { input_tokens = 50, output_tokens = 20, cache_read_input_tokens = 10 }
+                    usage = new { input_tokens = 50, output_tokens = 20, cache_read_input_tokens = 10, output_tokens_details = new { thinking_tokens = 7 } }
                 })
             };
 
@@ -100,7 +100,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
                 Assert.That(response.Message.ToolCalls.Select(item => (item.CallId, item.Arguments)), Is.EqualTo(new[] { ("toolu_a", """{"city":"Haifa"}"""), ("toolu_b", """{"city":"Acre"}""") }));
                 Assert.That(response.Message.ContinuationProvider, Is.EqualTo("anthropic"));
                 Assert.That(response.Message.Continuation, Does.Contain("sig-2"));
-                Assert.That((response.Usage.InputTokens, response.Usage.CachedInputTokens, response.Usage.ReasoningTokens), Is.EqualTo(((int?)60, (int?)10, (int?)null)), "every input token, the cached ones too");
+                Assert.That((response.Usage.InputTokens, response.Usage.CachedInputTokens, response.Usage.ReasoningTokens), Is.EqualTo(((int?)60, (int?)10, (int?)7)), "every input token, the cached ones too");
             });
         }
 
@@ -161,10 +161,14 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
             Assert.That(messages[2].GetProperty("content")[0].TryGetProperty("content", out _), Is.False, "an empty answer is a result without content");
         }
 
+        // The latest generation refuses it whatever its thinking.
         [TestCase("claude-sonnet-5-5", IntelligenceReasoning.Default)]
+        [TestCase("claude-sonnet-5-6", IntelligenceReasoning.Default)]
         [TestCase("claude-opus-5-5", IntelligenceReasoning.Default)]
-        [TestCase("claude-sonnet-5", IntelligenceReasoning.High)]
-        public void AForcedChoiceOfAToolIsRefusedWhenTheModelThinksTest(string model, IntelligenceReasoning reasoning)
+        [TestCase("claude-opus-5-6", IntelligenceReasoning.High)]
+        [TestCase("claude-fable-5-2", IntelligenceReasoning.Default)]
+        [TestCase("claude-mythos-5-1-20261101", IntelligenceReasoning.Default)]
+        public void AForcedChoiceOfAToolIsRefusedWhereTheModelTakesNoneTest(string model, IntelligenceReasoning reasoning)
         {
             var handler = new HttpMessageHandlerFixture();
             var request = Turn(IntelligenceMessage.User("Weather?"));
@@ -174,6 +178,22 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
             Assert.That(Assert.ThrowsAsync<IntelligenceCapabilityException>(async () => await Provider(handler, model).ConverseAsync(request))!.Capability,
                 Is.EqualTo(IntelligenceCapability.ToolChoice));
             Assert.That(handler.Calls, Is.Zero);
+        }
+
+        [TestCase("claude-sonnet-5", IntelligenceReasoning.High)]
+        [TestCase("claude-opus-5", IntelligenceReasoning.Default)]
+        [TestCase("claude-fable-5", IntelligenceReasoning.Default)]
+        [TestCase("claude-haiku-5-5", IntelligenceReasoning.Low)]
+        public async Task AForcedChoiceOfAToolGoesWhereTheModelTakesOneTest(string model, IntelligenceReasoning reasoning)
+        {
+            var handler = new HttpMessageHandlerFixture { RawResponse = Answer("Hi.") };
+            var request = Turn(IntelligenceMessage.User("Weather?"));
+            request.ToolChoice = IntelligenceToolChoice.Specific("weather");
+            request.Reasoning = reasoning;
+
+            await Provider(handler, model).ConverseAsync(request);
+
+            Assert.That(JsonDocument.Parse(handler.RequestJson).RootElement.GetProperty("tool_choice").GetProperty("name").GetString(), Is.EqualTo("weather"));
         }
 
         #endregion
@@ -330,6 +350,30 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
         #endregion
 
         #region Stream Edge Tests
+
+        [Test]
+        public async Task TwoTextsInARowStayTwoPartsInAStreamTest()
+        {
+            var handler = new HttpMessageHandlerFixture
+            {
+                ContentType = "text/event-stream",
+                RawResponse = Sse(
+                    ("message_start", """{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-6","content":[],"stop_reason":null,"usage":{"input_tokens":30,"output_tokens":1}}}"""),
+                    ("content_block_start", """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"""),
+                    ("content_block_delta", """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"One."}}"""),
+                    ("content_block_stop", """{"type":"content_block_stop","index":0}"""),
+                    ("content_block_start", """{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"""),
+                    ("content_block_delta", """{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Two."}}"""),
+                    ("content_block_stop", """{"type":"content_block_stop","index":1}"""),
+                    ("message_delta", """{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"""),
+                    ("message_stop", """{"type":"message_stop"}"""))
+            };
+
+            var events = await Events(Provider(handler), Turn(IntelligenceMessage.User("Hi")));
+
+            Assert.That(events[^1].Response!.Message.Parts.OfType<IntelligenceTextPart>().Select(part => part.Text), Is.EqualTo(new[] { "One.", "Two." }),
+                "joined, they would go back as a message the model did not write");
+        }
 
         [Test]
         public async Task TwoToolUsesWithOneIdNeverMergeTest()

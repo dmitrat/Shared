@@ -9,7 +9,7 @@ namespace OutWit.Shared.Intelligence.Agent.Tests.Fakes;
 /// A model that answers from a script, one answer a request, and records every request: what the runtime sent is
 /// asserted, never what a real model might have said. Streams its text in two halves when asked to stream.
 /// </summary>
-internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
+internal class ScriptedProvider : IIntelligenceStreamingProvider
 {
     #region Fields
 
@@ -70,13 +70,22 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
     public async IAsyncEnumerable<IntelligenceStreamEvent> StreamAsync(IntelligenceConversationRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         Streamed++;
-        var response = await ConverseAsync(request, cancellationToken);
         var assembler = new IntelligenceStreamAssembler(request.CorrelationId);
+        if (Loads is { } loads)
+        {
+            yield return assembler.ModelLoading();
+            await Task.Delay(loads, cancellationToken);
+        }
+
         yield return assembler.Started();
+        var response = await ConverseAsync(request, cancellationToken);
         var text = response.Message.Text;
         if (text.Length > 0)
         {
             yield return assembler.Text(text[..(text.Length / 2)])!;
+            if (BreaksAfterText is { } broken)
+                throw broken;
+
             yield return assembler.Text(text[(text.Length / 2)..])!;
         }
 
@@ -95,9 +104,13 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
 
     public Exception? Failure { get; set; }
 
+    public Exception? BreaksAfterText { get; set; }
+
     public TimeSpan? Delay { get; set; }
 
-    public IntelligenceCapabilities Capabilities => IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));
+    public TimeSpan? Loads { get; set; }
+
+    public IntelligenceCapabilities Capabilities { get; set; } = IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));
 
     public string ProviderKey => "scripted";
 

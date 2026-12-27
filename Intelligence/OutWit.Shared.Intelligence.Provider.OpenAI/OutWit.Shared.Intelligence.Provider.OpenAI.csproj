@@ -4,7 +4,7 @@
 		<TargetFrameworks>net11.0;net10.0;net9.0;net8.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 
-		<Version>3.1.0</Version>
+		<Version>3.3.0</Version>
 
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 
@@ -24,6 +24,11 @@
 
 	<ItemGroup>
 		<InternalsVisibleTo Include="OutWit.Shared.Intelligence.Provider.OpenAI.Tests" />
+	</ItemGroup>
+
+	<!-- The HTTP the providers over plain HTTP share, compiled into each: no package of its own. -->
+	<ItemGroup>
+		<Compile Include="..\Http\*.cs" LinkBase="Http" />
 	</ItemGroup>
 
 	<!-- Metadata files for the NuGet package (SDK Pack). LICENSE/NOTICE use .txt

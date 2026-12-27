@@ -48,6 +48,13 @@ namespace OutWit.Shared.Intelligence.Providers
 
         #region Functions
 
+        /// <summary>The server loads the model first; said before the answer began.</summary>
+        /// <returns>The event.</returns>
+        public IntelligenceStreamEvent ModelLoading()
+        {
+            return Event(IntelligenceStreamEventKind.ModelLoading);
+        }
+
         /// <summary>The answer began.</summary>
         /// <returns>The event.</returns>
         public IntelligenceStreamEvent Started()

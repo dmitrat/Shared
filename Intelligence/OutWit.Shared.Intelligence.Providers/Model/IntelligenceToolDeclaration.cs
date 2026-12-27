@@ -18,13 +18,14 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
         {
             return modelBase is IntelligenceToolDeclaration other && string.Equals(Name, other.Name, StringComparison.Ordinal) &&
-                   string.Equals(Description, other.Description, StringComparison.Ordinal) && string.Equals(InputSchema, other.InputSchema, StringComparison.Ordinal);
+                   string.Equals(Description, other.Description, StringComparison.Ordinal) && string.Equals(InputSchema, other.InputSchema, StringComparison.Ordinal) &&
+                   IsDeferred == other.IsDeferred;
         }
 
         /// <inheritdoc />
         public override IntelligenceToolDeclaration Clone()
         {
-            return new IntelligenceToolDeclaration { Name = Name, Description = Description, InputSchema = InputSchema };
+            return new IntelligenceToolDeclaration { Name = Name, Description = Description, InputSchema = InputSchema, IsDeferred = IsDeferred };
         }
 
         #endregion
@@ -45,6 +46,12 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// The JSON schema of the arguments object.
         /// </summary>
         public string InputSchema { get; set; } = "{\"type\":\"object\"}";
+
+        /// <summary>
+        /// Whether the model is told of the tool only once it looked for it, by a search of the service's own. An endpoint
+        /// without <see cref="IntelligenceCapability.DeferredTools"/> tells it at once, like any other.
+        /// </summary>
+        public bool IsDeferred { get; set; }
 
         #endregion
     }

@@ -362,7 +362,36 @@ public class IntelligenceToolDispatcherTests
         var answered = await Dispatcher().InvokeAsync(Call("count", "{ }"), CancellationToken.None);
 
         Assert.That((answered.Status, answered.Code), Is.EqualTo((IntelligenceToolStatus.Failed, IntelligenceToolDispatcher.INVALID_ANSWER)));
-        Assert.That(answered.Message, Does.EndWith("the answer has 2 parts; the tool declares one JSON value"));
+        Assert.That(answered.Message, Does.EndWith("the answer has 2 parts; the tool declares one JSON value, with images beside it at most"));
+    }
+
+    [TestCase("3", IntelligenceToolStatus.Succeeded)]
+    [TestCase("\"many\"", IntelligenceToolStatus.Failed)]
+    public async Task AnImageStandsBesideTheDeclaredValueTest(string count, IntelligenceToolStatus status)
+    {
+        var image = new IntelligenceToolImagePart([1, 2], "image/png", "A chart");
+        m_registry.Register(new IntelligenceToolContribution(
+            new IntelligenceToolDefinition { Owner = "test", Name = "count", OutputSchema = """{ "type": "object", "properties": { "count": { "type": "integer" } } }""" },
+            new IntelligenceToolHandlerResult((_, _) => Task.FromResult(
+                IntelligenceToolResult.Succeeded([image, new IntelligenceToolJsonPart(JsonSerializer.Deserialize<JsonElement>($$"""{ "count": {{count}} }"""))])))));
+
+        var answered = await Dispatcher().InvokeAsync(Call("count", "{ }"), CancellationToken.None);
+
+        Assert.That(answered.Status, Is.EqualTo(status), answered.Message);
+        if (answered.IsSucceeded)
+            Assert.That(answered.Parts[0].Is(image), Is.True);
+    }
+
+    [Test]
+    public async Task AnImageAloneIsNotTheDeclaredValueTest()
+    {
+        m_registry.Register(new IntelligenceToolContribution(
+            new IntelligenceToolDefinition { Owner = "test", Name = "count", OutputSchema = """{ "type": "object" }""" },
+            new IntelligenceToolHandlerResult((_, _) => Task.FromResult(IntelligenceToolResult.Succeeded([new IntelligenceToolImagePart([1], "image/png", "A chart")])))));
+
+        var answered = await Dispatcher().InvokeAsync(Call("count", "{ }"), CancellationToken.None);
+
+        Assert.That((answered.Status, answered.Code), Is.EqualTo((IntelligenceToolStatus.Failed, IntelligenceToolDispatcher.INVALID_ANSWER)));
     }
 
     [Test]

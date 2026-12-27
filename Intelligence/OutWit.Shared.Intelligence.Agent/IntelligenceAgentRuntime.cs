@@ -2,6 +2,7 @@ using System;
 using Microsoft.Extensions.Logging;
 using OutWit.Shared.Intelligence.Agent.Interfaces;
 using OutWit.Shared.Intelligence.Agent.Model;
+using OutWit.Shared.Intelligence.Providers.Utils;
 using OutWit.Shared.Intelligence.Tools.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Agent
@@ -11,6 +12,15 @@ namespace OutWit.Shared.Intelligence.Agent
     /// </summary>
     public sealed class IntelligenceAgentRuntime : IIntelligenceAgentRuntime
     {
+        #region Constants
+
+        /// <summary>
+        /// The session's own tool that finds the deferred tools, where the model's service does not search among them itself.
+        /// </summary>
+        public const string FIND_TOOLS = "tools_find";
+
+        #endregion
+
         #region Fields
 
         private readonly IIntelligenceToolRegistry m_registry;
@@ -62,6 +72,9 @@ namespace OutWit.Shared.Intelligence.Agent
             if (budget.MaximumContextCharacters < 0)
                 return $"the budget's MaximumContextCharacters is {budget.MaximumContextCharacters}; the least is 0";
 
+            if (budget.MaximumToolResultImages < 0 || budget.MaximumToolResultImageBytes < 0 || budget.MaximumTurnImages < 0 || budget.MaximumTurnImageBytes < 0)
+                return "the budget has a limit of images that is negative; the least is 0";
+
             return null;
         }
 
@@ -77,6 +90,12 @@ namespace OutWit.Shared.Intelligence.Agent
             ArgumentNullException.ThrowIfNull(options.Budget);
             if (WhyNot(options.Budget) is { } why)
                 throw new ArgumentOutOfRangeException(nameof(options), why);
+
+            if (options.Compaction is { } compaction && (compaction.AtTokens < 1 || compaction.KeepTurns < 0))
+                throw new ArgumentOutOfRangeException(nameof(options), "older turns are summed up past at least 1 token, and keep at least 0 of the last");
+
+            if (IntelligenceConversationCheck.HistoryProblem(options.History) is { } problem)
+                throw new ArgumentException($"the history is not well formed: {problem}", nameof(options));
 
             // The session keeps its own copy: options changed after it opened change nothing in it.
             return new IntelligenceAgentSession(options.Clone(), m_registry, m_dispatcher, m_logger);

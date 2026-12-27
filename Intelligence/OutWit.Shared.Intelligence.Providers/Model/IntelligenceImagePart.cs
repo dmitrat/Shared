@@ -31,13 +31,14 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// <inheritdoc />
         public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
         {
-            return modelBase is IntelligenceImagePart other && string.Equals(MediaType, other.MediaType, StringComparison.Ordinal) && Data.SequenceEqual(other.Data);
+            return modelBase is IntelligenceImagePart other && string.Equals(MediaType, other.MediaType, StringComparison.Ordinal) &&
+                   string.Equals(Description, other.Description, StringComparison.Ordinal) && Data.AsSpan().SequenceEqual(other.Data);
         }
 
         /// <inheritdoc />
         public override IntelligenceImagePart Clone()
         {
-            return new IntelligenceImagePart(MediaType, Data);
+            return new IntelligenceImagePart(MediaType, Data) { Description = Description };
         }
 
         #endregion
@@ -53,6 +54,11 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// The image's bytes.
         /// </summary>
         public byte[] Data { get; }
+
+        /// <summary>
+        /// What the image shows, for a model that does not see it; null when no one said. Never sent beside the image.
+        /// </summary>
+        public string? Description { get; init; }
 
         #endregion
     }

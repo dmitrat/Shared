@@ -19,13 +19,16 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
         {
             return modelBase is IntelligenceConversationResponse other && Message.Is(other.Message, tolerance) && Stop == other.Stop &&
-                   string.Equals(ModelId, other.ModelId, StringComparison.Ordinal) && Usage.Is(other.Usage);
+                   string.Equals(ModelId, other.ModelId, StringComparison.Ordinal) && Usage.Is(other.Usage) && IsContinuationDropped == other.IsContinuationDropped;
         }
 
         /// <inheritdoc />
         public override IntelligenceConversationResponse Clone()
         {
-            return new IntelligenceConversationResponse { Message = Message.Clone(), Stop = Stop, ModelId = ModelId, Usage = Usage.Clone() };
+            return new IntelligenceConversationResponse
+            {
+                Message = Message.Clone(), Stop = Stop, ModelId = ModelId, Usage = Usage.Clone(), IsContinuationDropped = IsContinuationDropped
+            };
         }
 
         #endregion
@@ -43,6 +46,13 @@ namespace OutWit.Shared.Intelligence.Providers.Model
 
         /// <summary>The tokens spent.</summary>
         public IntelligenceUsage Usage { get; set; } = new();
+
+        /// <summary>
+        /// Whether the service would not take back what the history's messages carried for it
+        /// (<see cref="IntelligenceMessage.Continuation"/>), and answered without some of it. A host that keeps the
+        /// history lets go of the continuations of the messages it sent, or every later request meets the same refusal first.
+        /// </summary>
+        public bool IsContinuationDropped { get; set; }
 
         #endregion
     }

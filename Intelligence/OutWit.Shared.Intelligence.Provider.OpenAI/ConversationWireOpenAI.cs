@@ -34,6 +34,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             if (!string.IsNullOrWhiteSpace(request.AnswerSchema) && request.Tools.Count > 0)
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.StructuredOutputWithTools);
 
+            if (request.IsCompaction)
+                throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.Compaction);
+
             var messages = new JsonArray();
             if (!string.IsNullOrWhiteSpace(request.Instructions))
                 messages.Add(new JsonObject { ["role"] = "system", ["content"] = request.Instructions });

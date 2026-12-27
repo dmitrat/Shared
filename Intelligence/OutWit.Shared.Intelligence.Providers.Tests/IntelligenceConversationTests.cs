@@ -49,6 +49,30 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         }
 
         [Test]
+        public void ASummaryIsAskedOfAConversationThatMayEndWithTheModelTest()
+        {
+            var request = Turn(IntelligenceMessage.User("Hi"), Saying("Hello."));
+            request.IsCompaction = true;
+            var open = Turn(IntelligenceMessage.User("Hi"), Calling("c1"));
+            open.IsCompaction = true;
+            var forced = request.Clone();
+            forced.ToolChoice = IntelligenceToolChoice.REQUIRED;
+            var held = request.Clone();
+            held.AnswerSchema = """{"type":"object"}""";
+            var said = Turn(IntelligenceMessage.User("Hi"), Saying("Hello."), IntelligenceMessage.User("Well?"));
+            said.Messages[1].SummaryTo = "m1";
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(IntelligenceConversationCheck.Problem(request, 1000), Is.Null);
+                Assert.That(IntelligenceConversationCheck.Problem(open, 1000), Is.EqualTo("the conversation leaves the call 'c1' unanswered"));
+                Assert.That(IntelligenceConversationCheck.Problem(forced, 1000), Does.StartWith("a summary is asked for with a schema of the answer"));
+                Assert.That(IntelligenceConversationCheck.Problem(held, 1000), Does.StartWith("a summary is asked for with a schema of the answer"));
+                Assert.That(IntelligenceConversationCheck.Problem(said, 1000), Is.EqualTo("message 2 is a summary, and stands in the person's place"));
+            });
+        }
+
+        [Test]
         public void ToolsAndTheChoiceOfThemAreHeldToWhatIsDeclaredTest()
         {
             var twice = Turn(IntelligenceMessage.User("Hi"));
@@ -158,7 +182,7 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         public void TheConversationsDataComparesByValueAndCopiesDeepTest()
         {
             var request = Turn(IntelligenceMessage.User("Hi"), Calling("c1"), Answers("c1"),
-                new IntelligenceMessage { Role = IntelligenceRole.User, Parts = [new IntelligenceImagePart("image/png", [1, 2])] });
+                new IntelligenceMessage { Role = IntelligenceRole.User, Parts = [new IntelligenceImagePart("image/png", [1, 2]) { Description = "A page" }] });
             var copy = request.Clone();
 
             Assert.Multiple(() =>
@@ -167,8 +191,36 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
                 Assert.That(copy.Messages[0], Is.Not.SameAs(request.Messages[0]));
                 ((IntelligenceImagePart)copy.Messages[3].Parts[0]).Data[0] = 9;
                 Assert.That(((IntelligenceImagePart)request.Messages[3].Parts[0]).Data[0], Is.EqualTo(1), "an image's bytes are its own");
+                Assert.That(((IntelligenceImagePart)copy.Messages[3].Parts[0]).Description, Is.EqualTo("A page"));
                 Assert.That(copy.Is(request), Is.False);
             });
+        }
+
+        [Test]
+        public void TheStateBesideAPersonsWordsIsNotTheirWordsTest()
+        {
+            var message = new IntelligenceMessage
+            {
+                Role = IntelligenceRole.User, Parts = [new IntelligenceTextPart("Where am I?"), new IntelligenceTextPart("route: runs") { IsContext = true }]
+            };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(message.Words, Is.EqualTo("Where am I?"));
+                Assert.That(message.Text, Is.EqualTo("Where am I?route: runs"), "the text is all of it: a provider that reads it leaves nothing out");
+                Assert.That(message.Clone().Is(message), Is.True);
+                Assert.That(message.Clone().Parts.OfType<IntelligenceTextPart>().Select(part => part.IsContext), Is.EqualTo(new[] { false, true }));
+                Assert.That(new IntelligenceTextPart("route: runs").Is(message.Parts[1]), Is.False, "the same words, said by the person");
+            });
+        }
+
+        [Test]
+        public void AnAnswerSaysWhetherReasoningWasDroppedTest()
+        {
+            var response = new IntelligenceConversationResponse { IsContinuationDropped = true };
+
+            Assert.That(response.Clone().Is(response), Is.True);
+            Assert.That(new IntelligenceConversationResponse { Message = response.Message }.Is(response), Is.False);
         }
 
         [Test]

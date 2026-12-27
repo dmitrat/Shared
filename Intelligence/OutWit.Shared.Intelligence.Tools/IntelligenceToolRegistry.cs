@@ -15,6 +15,13 @@ namespace OutWit.Shared.Intelligence.Tools
     /// </summary>
     public sealed class IntelligenceToolRegistry : IIntelligenceToolRegistry
     {
+        #region Events
+
+        /// <inheritdoc />
+        public event EventHandler? Changed;
+
+        #endregion
+
         #region Fields
 
         private readonly object m_lock = new();
@@ -47,10 +54,12 @@ namespace OutWit.Shared.Intelligence.Tools
                     throw new IntelligenceToolCollisionException(entry.Name, entry.Definition.Owner, holder.Definition.Owner);
 
                 m_tools.Add(entry);
-                Changed();
+                Revise();
             }
 
-            return new Lease(this, entry);
+            var lease = new Lease(this, entry);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return lease;
         }
 
         /// <inheritdoc />
@@ -68,12 +77,16 @@ namespace OutWit.Shared.Intelligence.Tools
         {
             lock (m_lock)
             {
-                if (m_tools.Remove(entry))
-                    Changed();
+                if (!m_tools.Remove(entry))
+                    return;
+
+                Revise();
             }
+
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
-        private void Changed()
+        private void Revise()
         {
             m_revision++;
             m_snapshot = null;

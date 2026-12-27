@@ -15,12 +15,21 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
         {
             Calls++;
             Url = request.RequestUri;
-            RequestJson = await request.Content!.ReadAsStringAsync(cancellationToken);
+            RequestJson = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            Urls.Add(request.RequestUri?.PathAndQuery ?? string.Empty);
             ApiKey = request.Headers.TryGetValues("x-api-key", out var keys) ? keys.Single() : string.Empty;
             Authorization = request.Headers.Authorization is { } authorization ? authorization.Scheme + " " + authorization.Parameter : string.Empty;
+            Beta = request.Headers.TryGetValues("anthropic-beta", out var betas) ? string.Join(",", betas) : string.Empty;
+            Requests.Add(RequestJson);
             Version = request.Headers.TryGetValues("anthropic-version", out var versions) ? versions.Single() : string.Empty;
             if (Hang)
                 await Task.Delay(Timeout.Infinite, cancellationToken);
+            if (Answers.Count > 0)
+            {
+                var (answered, words) = Answers.Dequeue();
+                return Waiting(new HttpResponseMessage(answered) { Content = new StringContent(words, Encoding.UTF8, answered == HttpStatusCode.OK ? ContentType : "application/json") });
+            }
+
             var blocks = Enumerable.Repeat(new { type = "text", text = StructuredJson }, TextBlocks).ToArray();
             var body = RawResponse ?? JsonSerializer.Serialize(new
             {
@@ -30,7 +39,15 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
             var status = StatusSequence.Count > 0 ? StatusSequence.Dequeue() : Status;
             if (status != HttpStatusCode.OK && RawResponse is null)
                 body = """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""";
-            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, status == HttpStatusCode.OK ? ContentType : "application/json") };
+            return Waiting(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, status == HttpStatusCode.OK ? ContentType : "application/json") });
+        }
+
+        private HttpResponseMessage Waiting(HttpResponseMessage response)
+        {
+            if (RetryAfter is { } wait && !response.IsSuccessStatusCode)
+                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(wait);
+
+            return response;
         }
 
         #endregion
@@ -42,6 +59,14 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
         public Uri? Url { get; private set; }
 
         public string RequestJson { get; private set; } = string.Empty;
+
+        public List<string> Requests { get; } = [];
+
+        public List<string> Urls { get; } = [];
+
+        public TimeSpan? RetryAfter { get; set; }
+
+        public string Beta { get; private set; } = string.Empty;
 
         public string ApiKey { get; private set; } = string.Empty;
 
@@ -64,6 +89,11 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
         public string ContentType { get; set; } = "application/json";
 
         public Queue<HttpStatusCode> StatusSequence { get; } = new();
+
+        /// <summary>
+        /// What is answered first, each once, before the settings above say it.
+        /// </summary>
+        public Queue<(HttpStatusCode Status, string Body)> Answers { get; } = new();
 
         #endregion
     }

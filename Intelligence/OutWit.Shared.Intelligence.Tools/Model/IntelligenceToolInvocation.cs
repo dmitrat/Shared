@@ -2,17 +2,24 @@ using System;
 using System.Text.Json;
 using OutWit.Common.Abstract;
 using OutWit.Common.Values;
+using OutWit.Shared.Intelligence.Tools.Interfaces;
 
 namespace OutWit.Shared.Intelligence.Tools.Model
 {
     /// <summary>
     /// One call of a tool, as the dispatcher takes it. Two kinds of facts travel together and are never mixed: what
     /// the caller (a model, an MCP client) supplied, which is untrusted (the name, the arguments, its call id), and
-    /// what the host supplied, which is trusted (where the call came from, who it is for, its session, its progress).
-    /// Nothing a caller sends can stand in for a host fact. The progress is a service, compared and copied by reference.
+    /// what the host supplied, which is trusted (where the call came from, who it is for, its session, its progress, its time).
+    /// Nothing a caller sends can stand in for a host fact. The progress and the time are services, compared and copied by reference.
     /// </summary>
     public sealed class IntelligenceToolInvocation : ModelBase
     {
+        #region Constants
+
+        private static readonly IDisposable NO_ONE_MEASURES = new Unmeasured();
+
+        #endregion
+
         #region Constructors
 
         /// <summary>
@@ -30,23 +37,36 @@ namespace OutWit.Shared.Intelligence.Tools.Model
 
         #region Functions
 
-        // The same call, its steps said to another listener: the dispatcher's gate.
-        internal IntelligenceToolInvocation Reporting(IProgress<IntelligenceToolStep> progress)
+        /// <summary>
+        /// Says that the tool asks a person: until what it returns is disposed, their time counts against no limit, neither
+        /// the tool's own nor that of the agent's turn the call belongs to; the call can still be cancelled. For any tool that
+        /// waits for a person, one that opens the application's own dialog included.
+        /// </summary>
+        /// <returns>What to dispose once the person answered.</returns>
+        /// <example><code>using (invocation.PersonIsAsked())
+        ///     return await dialog.ShowAsync(cancellationToken);</code></example>
+        public IDisposable PersonIsAsked()
         {
-            return Copy(Arguments, progress);
+            return PersonTime?.PersonIsAsked() ?? NO_ONE_MEASURES;
+        }
+
+        // The same call as the dispatcher gives it to the handler: its steps said through the gate, its time measured here.
+        internal IntelligenceToolInvocation Running(IProgress<IntelligenceToolStep>? progress, IIntelligencePersonTime personTime)
+        {
+            return Copy(Arguments, progress, personTime);
         }
 
         internal IntelligenceToolInvocation Taking(JsonElement arguments)
         {
-            return Copy(arguments, Progress);
+            return Copy(arguments, Progress, PersonTime);
         }
 
-        private IntelligenceToolInvocation Copy(JsonElement arguments, IProgress<IntelligenceToolStep>? progress)
+        private IntelligenceToolInvocation Copy(JsonElement arguments, IProgress<IntelligenceToolStep>? progress, IIntelligencePersonTime? personTime)
         {
             return new IntelligenceToolInvocation(Name, arguments)
             {
-                CallId = CallId, InvocationId = InvocationId, Origin = Origin, SessionId = SessionId, Principal = Principal, Approval = Approval?.Clone(),
-                Progress = progress
+                CallId = CallId, InvocationId = InvocationId, Origin = Origin, SessionId = SessionId, Principal = Principal, Caller = Caller, Approval = Approval?.Clone(),
+                Progress = progress, PersonTime = personTime
             };
         }
 
@@ -62,13 +82,15 @@ namespace OutWit.Shared.Intelligence.Tools.Model
                    (Arguments.ValueKind == JsonValueKind.Undefined || string.Equals(Arguments.GetRawText(), other.Arguments.GetRawText(), StringComparison.Ordinal)) &&
                    string.Equals(CallId, other.CallId, StringComparison.Ordinal) && InvocationId == other.InvocationId &&
                    string.Equals(Origin, other.Origin, StringComparison.Ordinal) && string.Equals(SessionId, other.SessionId, StringComparison.Ordinal) &&
-                   string.Equals(Principal, other.Principal, StringComparison.Ordinal) && Approval.Check(other.Approval) && ReferenceEquals(Progress, other.Progress);
+                   string.Equals(Principal, other.Principal, StringComparison.Ordinal) && string.Equals(Caller, other.Caller, StringComparison.Ordinal) &&
+                   Approval.Check(other.Approval) && ReferenceEquals(Progress, other.Progress) &&
+                   ReferenceEquals(PersonTime, other.PersonTime);
         }
 
         /// <inheritdoc />
         public override IntelligenceToolInvocation Clone()
         {
-            return Copy(Arguments, Progress);
+            return Copy(Arguments, Progress, PersonTime);
         }
 
         #endregion
@@ -111,6 +133,12 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         public string? Principal { get; init; }
 
         /// <summary>
+        /// The program outside the application that makes the call, by the name it gives itself (untrusted: for words and a log,
+        /// never the ground of a permission); null for a call from inside.
+        /// </summary>
+        public string? Caller { get; init; }
+
+        /// <summary>
         /// A person's approval of this very call, set by the host after its approval workflow; null when none was asked.
         /// </summary>
         public IntelligenceToolApproval? Approval { get; init; }
@@ -119,6 +147,23 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         /// Receives the call's steps, in order, all of them before the answer; null when no one listens.
         /// </summary>
         public IProgress<IntelligenceToolStep>? Progress { get; init; }
+
+        /// <summary>
+        /// What measures the call's time and is told while a person is asked, set by the one who makes the call; null when no
+        /// one measures it.
+        /// </summary>
+        public IIntelligencePersonTime? PersonTime { get; init; }
+
+        #endregion
+
+        #region Nested
+
+        private sealed class Unmeasured : IDisposable
+        {
+            public void Dispose()
+            {
+            }
+        }
 
         #endregion
     }

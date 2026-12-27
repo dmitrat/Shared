@@ -16,7 +16,9 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         {
             return modelBase is IntelligenceAgentBudget other && MaximumModelRounds == other.MaximumModelRounds && MaximumToolCalls == other.MaximumToolCalls &&
                    MaximumIdenticalCalls == other.MaximumIdenticalCalls && TurnTimeout == other.TurnTimeout && MaximumOutputTokens == other.MaximumOutputTokens &&
-                   MaximumToolResultCharacters == other.MaximumToolResultCharacters && MaximumContextCharacters == other.MaximumContextCharacters;
+                   MaximumToolResultCharacters == other.MaximumToolResultCharacters && MaximumContextCharacters == other.MaximumContextCharacters &&
+                   MaximumToolResultImages == other.MaximumToolResultImages && MaximumToolResultImageBytes == other.MaximumToolResultImageBytes &&
+                   MaximumTurnImages == other.MaximumTurnImages && MaximumTurnImageBytes == other.MaximumTurnImageBytes;
         }
 
         /// <inheritdoc />
@@ -26,7 +28,8 @@ namespace OutWit.Shared.Intelligence.Agent.Model
             {
                 MaximumModelRounds = MaximumModelRounds, MaximumToolCalls = MaximumToolCalls, MaximumIdenticalCalls = MaximumIdenticalCalls,
                 TurnTimeout = TurnTimeout, MaximumOutputTokens = MaximumOutputTokens, MaximumToolResultCharacters = MaximumToolResultCharacters,
-                MaximumContextCharacters = MaximumContextCharacters
+                MaximumContextCharacters = MaximumContextCharacters, MaximumToolResultImages = MaximumToolResultImages,
+                MaximumToolResultImageBytes = MaximumToolResultImageBytes, MaximumTurnImages = MaximumTurnImages, MaximumTurnImageBytes = MaximumTurnImageBytes
             };
         }
 
@@ -56,10 +59,21 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         public int MaximumToolResultCharacters { get; set; } = 20000;
 
         /// <summary>
-        /// The most characters of the application's state that go to the model in a turn. The state goes with the turn's
-        /// own words in that turn's requests and is never kept in the history.
+        /// The most characters of the application's state that are told at once, beside the words they are told with.
         /// </summary>
         public int MaximumContextCharacters { get; set; } = 8000;
+
+        /// <summary>The most images of one tool's result that go to the model; of one more it is told the description.</summary>
+        public int MaximumToolResultImages { get; set; } = 4;
+
+        /// <summary>The most bytes the images of one tool's result have together.</summary>
+        public long MaximumToolResultImageBytes { get; set; } = 4_000_000;
+
+        /// <summary>The most images of tools that go to the model in a turn. They stay in the history, and every later request holds them.</summary>
+        public int MaximumTurnImages { get; set; } = 12;
+
+        /// <summary>The most bytes the images of a turn's tools have together.</summary>
+        public long MaximumTurnImageBytes { get; set; } = 12_000_000;
 
         #endregion
     }

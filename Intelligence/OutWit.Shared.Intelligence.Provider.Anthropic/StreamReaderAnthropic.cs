@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using OutWit.Shared.Intelligence.Providers;
 using OutWit.Shared.Intelligence.Providers.Model;
+using OutWit.Shared.Intelligence.Providers.Utils;
 
 namespace OutWit.Shared.Intelligence.Provider.Anthropic
 {
@@ -16,6 +17,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
     /// </summary>
     internal sealed class StreamReaderAnthropic
     {
+        #region Constants
+
+        private const string INPUT = "input";
+
+        #endregion
+
         #region Fields
 
         private readonly IntelligenceStreamAssembler m_assembler;
@@ -87,6 +94,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     {
                         Gathered(index, "thinking", thinking);
                         Gathered(index, "signature", thinking);
+                        if (m_fragments.Remove((index, INPUT), out var words) && IntelligenceConversationCheck.IsWholeArguments(words.ToString()))
+                            thinking[INPUT] = JsonNode.Parse(words.ToString());
                         m_kept.Add(ConversationWireAnthropic.Kept(place, thinking));
                     }
                     break;
@@ -103,7 +112,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     var continuation = m_kept.Count == 0 ? null : m_kept.ToJsonString();
                     var answered = m_assembler.Completed(ConversationWireAnthropic.StopOf(m_stop), m_model, continuation, IntelligenceProviderAnthropic.PROVIDER_KEY);
 
-                    // An answer cut short keeps no thinking: what it would be given back with is not the answer the thinking was for.
+                    // An answer that broke off keeps no thinking: a part it stood beside may be missing.
                     if (answered.Response is { Stop: IntelligenceConversationStopKind.Incomplete } cut)
                     {
                         cut.Message.Continuation = null;
@@ -122,6 +131,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             switch (ConversationWireAnthropic.String(block, "type"))
             {
                 case "text":
+                    // Two texts in a row stay two parts, as they came: joined, they would go back as another message.
+                    m_assembler.Break();
                     Add(events, m_assembler.Text(ConversationWireAnthropic.String(block, "text")));
                     break;
 
@@ -135,7 +146,17 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     Add(events, m_assembler.CallStarted(id, ConversationWireAnthropic.String(block, "name") ?? string.Empty));
                     break;
 
-                case "thinking" or "redacted_thinking":
+                case "compaction" when ConversationWireAnthropic.String(block, "content") is { Length: > 0 } summary:
+                    // It comes whole, with no fragment after.
+                    m_kept.Add(ConversationWireAnthropic.Kept(m_assembler.Break(), JsonNode.Parse(block.GetRawText())));
+                    Add(events, m_assembler.Text(summary));
+                    break;
+
+                case ToolSearchAnthropic.RESULT:
+                    m_kept.Add(ConversationWireAnthropic.Kept(m_assembler.Break(), JsonNode.Parse(block.GetRawText())));
+                    break;
+
+                case "thinking" or "redacted_thinking" or ToolSearchAnthropic.USE:
                     // Text after a thinking block is a part of its own, so the block goes back between the two.
                     if (JsonNode.Parse(block.GetRawText()) is JsonObject thinking)
                     {
@@ -160,6 +181,14 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     {
                         m_streamedInputs.Add(index);
                         Add(events, m_assembler.Arguments(id, ConversationWireAnthropic.String(delta, "partial_json")));
+                    }
+                    else if (m_thinking.ContainsKey(index))
+                    {
+                        // The words of Claude's own search among the tools.
+                        if (!m_fragments.TryGetValue((index, INPUT), out var words))
+                            m_fragments[(index, INPUT)] = words = new StringBuilder();
+
+                        words.Append(ConversationWireAnthropic.String(delta, "partial_json"));
                     }
                     break;
 
@@ -202,7 +231,13 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             // Every input token, those read from the cache and those written to it included, as every provider counts them.
             var read = Count(usage, "cache_read_input_tokens");
             var input = Count(usage, "input_tokens") is { } fresh ? (int?)Math.Min((long)fresh + (read ?? 0) + (Count(usage, "cache_creation_input_tokens") ?? 0), int.MaxValue) : null;
-            return new IntelligenceUsage { InputTokens = input, OutputTokens = Count(usage, "output_tokens"), CachedInputTokens = read };
+            var spent = ConversationWireAnthropic.Compacted(usage);
+            return new IntelligenceUsage
+            {
+                InputTokens = input is { } asked ? (int)Math.Min(asked + spent.Input, int.MaxValue) : null,
+                OutputTokens = Count(usage, "output_tokens") is { } answered ? (int)Math.Min(answered + spent.Output, int.MaxValue) : null, CachedInputTokens = read,
+                ReasoningTokens = ConversationWireAnthropic.Thought(usage)
+            };
         }
 
         private static int? Count(JsonElement usage, string name)

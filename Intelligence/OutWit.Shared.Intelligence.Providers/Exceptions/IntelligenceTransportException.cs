@@ -27,6 +27,24 @@ namespace OutWit.Shared.Intelligence.Providers.Exceptions
             StatusCode = statusCode;
         }
 
+        /// <summary>
+        /// Creates a safe, categorical failure with what the service said of it.
+        /// </summary>
+        /// <param name="label">The request's label, or null.</param>
+        /// <param name="code">The failure category.</param>
+        /// <param name="statusCode">The service's HTTP status, when it answered with one.</param>
+        /// <param name="retryAfter">How long the service asked to wait, when it did.</param>
+        /// <param name="isContextFull">Whether the request was refused for being longer than the model's context.</param>
+        /// <param name="isModelMissing">Whether the service does not have the model.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="code"/> is undefined.</exception>
+        public IntelligenceTransportException(string? label, IntelligenceTransportErrorCode code, int? statusCode, TimeSpan? retryAfter, bool isContextFull, bool isModelMissing = false)
+            : this(label, code, statusCode)
+        {
+            RetryAfter = retryAfter;
+            IsContextFull = isContextFull;
+            IsModelMissing = isModelMissing;
+        }
+
         #endregion
 
         #region Properties
@@ -45,6 +63,21 @@ namespace OutWit.Shared.Intelligence.Providers.Exceptions
         /// The service's HTTP status, if any.
         /// </summary>
         public int? StatusCode { get; }
+
+        /// <summary>
+        /// How long the service asked to wait before another request; null when it did not say.
+        /// </summary>
+        public TimeSpan? RetryAfter { get; }
+
+        /// <summary>
+        /// Whether the service refused the request for being longer than the model's context.
+        /// </summary>
+        public bool IsContextFull { get; }
+
+        /// <summary>
+        /// Whether the service does not have the model: a name it does not know, or one its server has not installed.
+        /// </summary>
+        public bool IsModelMissing { get; }
 
         #endregion
     }

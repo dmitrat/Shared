@@ -28,6 +28,11 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// <summary>
         /// It stopped for any other reason, or the answer was cut off.
         /// </summary>
-        Incomplete
+        Incomplete,
+
+        /// <summary>
+        /// The conversation filled the model's context before the answer ended.
+        /// </summary>
+        ContextFull
     }
 }

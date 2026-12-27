@@ -46,7 +46,7 @@ public class IntelligenceToolModelTests
         {
             Owner = "verify", Name = "verify_run", Version = "2", Title = "Run", Description = "Runs.", InputSchema = "{\"type\":\"object\"}",
             OutputSchema = "{\"type\":\"object\"}", Effect = IntelligenceToolEffect.Compute, DataClass = IntelligenceToolDataClass.Confidential,
-            Affinity = IntelligenceToolAffinity.Background, Replay = IntelligenceToolReplay.NonIdempotent
+            Affinity = IntelligenceToolAffinity.Background, Replay = IntelligenceToolReplay.NonIdempotent, MaximumTime = TimeSpan.FromMinutes(5), Group = "checks", IsDeferred = true
         };
         var copy = definition.Clone();
 
@@ -54,6 +54,14 @@ public class IntelligenceToolModelTests
         {
             Assert.That(copy.Is(definition), Is.True);
             Assert.That(copy, Is.Not.SameAs(definition));
+            Assert.That((copy.MaximumTime, copy.Group, copy.IsDeferred), Is.EqualTo(((TimeSpan?)TimeSpan.FromMinutes(5), "checks", true)));
+            copy.IsDeferred = false;
+            Assert.That(copy.Is(definition), Is.False);
+            copy.IsDeferred = true;
+            copy.Group = "";
+            Assert.That(copy.Is(definition), Is.False);
+            copy.Group = "checks";
+            Assert.That(copy.Is(definition), Is.True);
             copy.Replay = IntelligenceToolReplay.Idempotent;
             Assert.That(copy.Is(definition), Is.False);
         });
@@ -104,6 +112,48 @@ public class IntelligenceToolModelTests
     }
 
     [Test]
+    public void AnImageIsComparedByValueAndCopiedTest()
+    {
+        byte[] bytes = [1, 2, 3];
+        var image = new IntelligenceToolImagePart(bytes, "image/png", "A chart");
+        bytes[0] = 9;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(image.Data, Is.EqualTo(new byte[] { 1, 2, 3 }), "copied");
+            Assert.That(image.Clone().Is(image), Is.True);
+            Assert.That(image.Clone().Data, Is.Not.SameAs(image.Data));
+            Assert.That(image.Is(new IntelligenceToolImagePart([1, 2, 4], "image/png", "A chart")), Is.False);
+            Assert.That(image.Is(new IntelligenceToolImagePart([1, 2, 3], "image/jpeg", "A chart")), Is.False);
+            Assert.That(image.Is(new IntelligenceToolImagePart([1, 2, 3], "image/png", "A page")), Is.False);
+        });
+    }
+
+    [Test]
+    public void AnImageSaysWhatItShowsTest()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => new IntelligenceToolImagePart([], "image/png", "A chart"), Throws.ArgumentException);
+            Assert.That(() => new IntelligenceToolImagePart([1], " ", "A chart"), Throws.ArgumentException);
+            Assert.That(() => new IntelligenceToolImagePart([1], "image/png", " "), Throws.ArgumentException);
+        });
+    }
+
+    [Test]
+    public void AResultOfSeveralPartsKeepsTheirOrderTest()
+    {
+        IntelligenceToolPart[] parts = [new IntelligenceToolTextPart("Sales by month"), new IntelligenceToolImagePart([1], "image/png", "A chart")];
+
+        var result = IntelligenceToolResult.Succeeded(parts);
+        parts[0] = new IntelligenceToolTextPart("changed");
+
+        Assert.That(result.IsSucceeded, Is.True);
+        Assert.That(result.Parts.Select(part => part.GetType()), Is.EqualTo(new[] { typeof(IntelligenceToolTextPart), typeof(IntelligenceToolImagePart) }));
+        Assert.That(((IntelligenceToolTextPart)result.Parts[0]).Text, Is.EqualTo("Sales by month"));
+    }
+
+    [Test]
     public void ACallThatSucceededIsNotMadeWithWordsTest()
     {
         Assert.Multiple(() =>
@@ -132,7 +182,7 @@ public class IntelligenceToolModelTests
     public void CallsSchemasAndCatalogsAreComparedByValueAndCopiedTest()
     {
         using var arguments = JsonDocument.Parse("""{ "spec": "a.json" }""");
-        var call = new IntelligenceToolInvocation("run", arguments.RootElement) { Origin = "test", SessionId = "s1" };
+        var call = new IntelligenceToolInvocation("run", arguments.RootElement) { Origin = "test", SessionId = "s1", Caller = "an agent" };
         var schema = new IntelligenceToolSchema("""{ "type": "object" }""");
         var registry = new IntelligenceToolRegistry();
         var contribution = new IntelligenceToolContribution(new IntelligenceToolDefinition { Name = "run" },
@@ -143,7 +193,9 @@ public class IntelligenceToolModelTests
         Assert.Multiple(() =>
         {
             Assert.That(call.Clone().Is(call), Is.True);
-            Assert.That(new IntelligenceToolInvocation("run", default) { InvocationId = call.InvocationId, Origin = "test", SessionId = "s1" }.Is(call), Is.False);
+            Assert.That(new IntelligenceToolInvocation("run", default) { InvocationId = call.InvocationId, Origin = "test", SessionId = "s1", Caller = "an agent" }.Is(call), Is.False);
+            Assert.That(call.Clone().Caller, Is.EqualTo("an agent"));
+            Assert.That(new IntelligenceToolInvocation("run", arguments.RootElement) { InvocationId = call.InvocationId, Origin = "test", SessionId = "s1" }.Is(call), Is.False, "who calls is a part of the call");
             Assert.That(schema.Clone().Is(schema), Is.True);
             Assert.That(new IntelligenceToolSchema("""{ "type": "object", "properties": { } }""").Is(schema), Is.False);
             Assert.That(contribution.Clone().Is(contribution), Is.True);

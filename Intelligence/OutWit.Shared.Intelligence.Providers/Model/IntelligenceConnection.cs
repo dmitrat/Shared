@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using OutWit.Common.Abstract;
 using OutWit.Common.Values;
 using OutWit.Shared.Intelligence.Providers.Interfaces;
@@ -43,10 +44,25 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         {
             if (!IntelligenceModelId.IsValid(ModelId))
                 return "The model name is missing or malformed.";
+
+            return ServiceProblem();
+        }
+
+        /// <summary>
+        /// Why the connection's service cannot be asked, whatever the model: what a connection must hold to list its
+        /// models, before one is chosen.
+        /// </summary>
+        /// <returns>The reason, in one line, or null.</returns>
+        public string? ServiceProblem()
+        {
             if (MaximumRetries < 0 || MaximumRetries > MAXIMUM_RETRIES)
                 return $"Retries must be between 0 and {MAXIMUM_RETRIES}.";
             if (RequestTimeout <= TimeSpan.Zero)
                 return "The request timeout must be positive.";
+            if (ContextTokens is <= 0)
+                return "The context must be a positive number of tokens.";
+            if (KeepLoaded is { } keep && keep < TimeSpan.Zero && keep != Timeout.InfiniteTimeSpan)
+                return "The time a model is kept loaded must not be negative.";
             if (BaseUrl is not null && (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)))
                 return "The base URL must be an absolute http or https address.";
             return null;
@@ -62,13 +78,18 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             return modelBase is IntelligenceConnection other &&
                    string.Equals(BaseUrl, other.BaseUrl, StringComparison.Ordinal) &&
                    string.Equals(ModelId, other.ModelId, StringComparison.Ordinal) &&
-                   MaximumRetries.Is(other.MaximumRetries) && RequestTimeout.Equals(other.RequestTimeout);
+                   MaximumRetries.Is(other.MaximumRetries) && RequestTimeout.Equals(other.RequestTimeout) && IsPromptCached == other.IsPromptCached &&
+                   ContextTokens == other.ContextTokens && KeepLoaded == other.KeepLoaded;
         }
 
         /// <inheritdoc />
         public override IntelligenceConnection Clone()
         {
-            return new IntelligenceConnection { BaseUrl = BaseUrl, ModelId = ModelId, MaximumRetries = MaximumRetries, RequestTimeout = RequestTimeout };
+            return new IntelligenceConnection
+            {
+                BaseUrl = BaseUrl, ModelId = ModelId, MaximumRetries = MaximumRetries, RequestTimeout = RequestTimeout, IsPromptCached = IsPromptCached,
+                ContextTokens = ContextTokens, KeepLoaded = KeepLoaded
+            };
         }
 
         #endregion
@@ -94,6 +115,26 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// How long one attempt may take.
         /// </summary>
         public TimeSpan RequestTimeout { get; set; } = DEFAULT_REQUEST_TIMEOUT;
+
+        /// <summary>
+        /// Whether a conversation asks its service to keep what a next request begins with (the tools, the instructions, the
+        /// messages so far), where the service wants to be asked: read again it costs a small part of its price, and keeping
+        /// it a little more than its price. A service that does so by itself, or not at all, is not told.
+        /// </summary>
+        public bool IsPromptCached { get; set; } = true;
+
+        /// <summary>
+        /// The context a server that loads models itself (Ollama) loads the model with, in tokens; null for the server's own
+        /// choice, which may be a small part of what the model takes. Another size loads the model anew, so it is the
+        /// connection's and not a request's. A service whose models have one context is not told.
+        /// </summary>
+        public int? ContextTokens { get; set; }
+
+        /// <summary>
+        /// How long such a server keeps the model loaded after an answer: null for the server's own choice, zero to unload it
+        /// at once, <see cref="Timeout.InfiniteTimeSpan"/> to keep it until another needs the memory.
+        /// </summary>
+        public TimeSpan? KeepLoaded { get; set; }
 
         #endregion
     }

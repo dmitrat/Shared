@@ -1,0 +1,8 @@
+OutWit.Shared.Intelligence.Provider.Ollama
+Copyright 2020-2026 Dmitry Ratner
+Project home: https://ratner.io/
+
+OutWit.Shared.Intelligence.Provider.Ollama is part of the OutWit ecosystem.
+
+This package speaks Ollama's own API over plain HTTP; it depends on no vendor SDK and brings no part of Ollama.
+"Ollama" is the name of the server the package speaks to, and says nothing more here.

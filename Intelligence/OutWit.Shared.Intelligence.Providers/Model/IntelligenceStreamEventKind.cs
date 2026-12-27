@@ -43,6 +43,11 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// <summary>
         /// The answer broke off: the event carries why.
         /// </summary>
-        Failed
+        Failed,
+
+        /// <summary>
+        /// The server loads the model first: the answer begins once it is loaded, which may take minutes.
+        /// </summary>
+        ModelLoading
     }
 }

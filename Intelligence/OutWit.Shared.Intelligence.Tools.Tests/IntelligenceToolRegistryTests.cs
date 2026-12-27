@@ -75,6 +75,36 @@ public class IntelligenceToolRegistryTests
     }
 
     [Test]
+    public void EveryChangeIsRaisedOnceItIsThereTest()
+    {
+        var registry = new IntelligenceToolRegistry();
+        var seen = new List<int>();
+        registry.Changed += (sender, _) => seen.Add(((IIntelligenceToolRegistry)sender!).Snapshot().Tools.Count);
+
+        var lease = registry.Register(Tool("whoami", "host"));
+        registry.Register(Tool("capacity", "host"));
+        Assert.That(() => registry.Register(Tool("capacity", "sweep")), Throws.TypeOf<IntelligenceToolCollisionException>());
+        lease.Dispose();
+        lease.Dispose();
+
+        Assert.That(seen, Is.EqualTo(new[] { 1, 2, 1 }), "neither a tool refused nor a lease disposed again changes anything");
+    }
+
+    [Test]
+    public void ARegistryOfAHostsOwnNeedNotRaiseItTest()
+    {
+        IIntelligenceToolRegistry registry = new Silent();
+        var isRaised = false;
+        EventHandler changed = (_, _) => isRaised = true;
+
+        registry.Changed += changed;
+        registry.Register(Tool("whoami", "host"));
+        registry.Changed -= changed;
+
+        Assert.That(isRaised, Is.False);
+    }
+
+    [Test]
     public void ARetiredNameMayBeRegisteredAgainTest()
     {
         var registry = new IntelligenceToolRegistry();
@@ -173,6 +203,20 @@ public class IntelligenceToolRegistryTests
     private static IIntelligenceToolHandler Answering(string answer)
     {
         return new IntelligenceToolHandlerJson((_, _) => Task.FromResult(JsonSerializer.SerializeToElement(answer)));
+    }
+
+    #endregion
+
+    #region Nested
+
+    // As a registry written before the event was there.
+    private sealed class Silent : IIntelligenceToolRegistry
+    {
+        private readonly IntelligenceToolRegistry m_registry = new();
+
+        public IDisposable Register(IntelligenceToolContribution contribution) => m_registry.Register(contribution);
+
+        public IntelligenceToolCatalog Snapshot() => m_registry.Snapshot();
     }
 
     #endregion

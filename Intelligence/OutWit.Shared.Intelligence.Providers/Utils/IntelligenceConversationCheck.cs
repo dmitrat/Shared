@@ -40,7 +40,24 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
             if (!string.IsNullOrWhiteSpace(request.AnswerSchema) && !IsWholeArguments(request.AnswerSchema))
                 return "the answer's schema is not a JSON object";
 
-            return WhyNotTools(request) ?? WhyNotMessages(request.Messages);
+            if (request.IsCompaction && (!string.IsNullOrWhiteSpace(request.AnswerSchema) || request.ToolChoice?.Kind is IntelligenceToolChoiceKind.Required or IntelligenceToolChoiceKind.Specific))
+                return "a summary is asked for with a schema of the answer, or with a tool the model must call";
+
+            return WhyNotTools(request) ?? WhyNotMessages(request.Messages, isKept: false, request.IsCompaction);
+        }
+
+        /// <summary>
+        /// What is wrong with a history a conversation is to go on from: the rules of a request's messages, but that a
+        /// history may be empty, may end with the model's message, and may hold parts that could not be read.
+        /// </summary>
+        /// <param name="history">The messages, in order.</param>
+        /// <returns>The first problem, in words; null when there is none.</returns>
+        public static string? HistoryProblem(IReadOnlyList<IntelligenceMessage> history)
+        {
+            if (history is null)
+                return "there is no history";
+
+            return history.Count == 0 ? null : WhyNotMessages(history, isKept: true, mayEndWithModel: true);
         }
 
         /// <summary>
@@ -92,7 +109,7 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
             return null;
         }
 
-        private static string? WhyNotMessages(IReadOnlyList<IntelligenceMessage> messages)
+        private static string? WhyNotMessages(IReadOnlyList<IntelligenceMessage> messages, bool isKept, bool mayEndWithModel)
         {
             var calls = new HashSet<string>(StringComparer.Ordinal);
             IReadOnlyList<IntelligenceToolCallPart> open = [];
@@ -109,18 +126,21 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
                 if (index == 0 && message.Role != IntelligenceRole.User)
                     return "a conversation begins with a person's message";
 
+                if (message.SummaryTo is not null && message.Role != IntelligenceRole.User)
+                    return $"{at} is a summary, and stands in the person's place";
+
                 if (open.Count > 0 && message.Role != IntelligenceRole.Tool)
                     return $"{at} comes before the tools answered the calls of the message before it";
 
                 switch (message.Role)
                 {
                     case IntelligenceRole.User:
-                        if (message.Parts.Any(part => part is not (IntelligenceTextPart or IntelligenceImagePart)))
+                        if (message.Parts.Any(part => part is not (IntelligenceTextPart or IntelligenceImagePart) && !(isKept && part is IntelligenceUnreadPart)))
                             return $"{at}, a person's, holds what only a model or a tool may say";
                         break;
 
                     case IntelligenceRole.Assistant:
-                        if (message.Parts.Any(part => part is not (IntelligenceTextPart or IntelligenceToolCallPart)))
+                        if (message.Parts.Any(part => part is not (IntelligenceTextPart or IntelligenceToolCallPart) && !(isKept && part is IntelligenceUnreadPart)))
                             return $"{at}, the model's, holds what only a person or a tool may say";
 
                         foreach (var call in message.ToolCalls)
@@ -149,7 +169,7 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
 
             // The model's message last is a prefill, which not every model takes: the model is asked after a person or
             // the tools.
-            if (messages[^1].Role == IntelligenceRole.Assistant)
+            if (!mayEndWithModel && messages[^1].Role == IntelligenceRole.Assistant)
                 return "a conversation ends with a person's message or the tools' answers, not the model's";
 
             return null;

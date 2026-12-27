@@ -203,6 +203,7 @@ public class IntelligenceAgentSessionTests : IntelligenceAgentTestsBase
             Assert.That(events.Single(item => item.Kind == IntelligenceAgentEventKind.ApprovalResolved).IsApproved, Is.True);
             Assert.That(broker.Asked.Single().CallId, Is.EqualTo(events.Single(item => item.Kind == IntelligenceAgentEventKind.ApprovalRequested).CallId),
                 "the proposal names the call the events show");
+            Assert.That((broker.Asked.Single().Origin, broker.Asked.Single().Caller), Is.EqualTo(("agent", (string?)null)), "asked for the assistant inside");
         }
 
         Assert.That(Ran, Has.Count.EqualTo(1), "approved, it ran");

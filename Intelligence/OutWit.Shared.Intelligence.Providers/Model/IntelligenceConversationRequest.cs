@@ -24,7 +24,8 @@ namespace OutWit.Shared.Intelligence.Providers.Model
                    ToolChoice.Is(other.ToolChoice) && MaximumOutputTokens == other.MaximumOutputTokens &&
                    string.Equals(ModelId, other.ModelId, StringComparison.Ordinal) && Reasoning == other.Reasoning &&
                    Temperature.Is(other.Temperature, tolerance) && Seed == other.Seed &&
-                   string.Equals(AnswerSchema, other.AnswerSchema, StringComparison.Ordinal) && string.Equals(CorrelationId, other.CorrelationId, StringComparison.Ordinal);
+                   string.Equals(AnswerSchema, other.AnswerSchema, StringComparison.Ordinal) && string.Equals(CorrelationId, other.CorrelationId, StringComparison.Ordinal) &&
+                   IsCompaction == other.IsCompaction && string.Equals(CompactionInstructions, other.CompactionInstructions, StringComparison.Ordinal);
         }
 
         /// <inheritdoc />
@@ -34,7 +35,8 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             {
                 Label = Label, Instructions = Instructions, Messages = Messages.Select(message => message.Clone()).ToList(),
                 Tools = Tools.Select(tool => tool.Clone()).ToList(), ToolChoice = ToolChoice.Clone(), MaximumOutputTokens = MaximumOutputTokens,
-                ModelId = ModelId, Reasoning = Reasoning, Temperature = Temperature, Seed = Seed, AnswerSchema = AnswerSchema, CorrelationId = CorrelationId
+                ModelId = ModelId, Reasoning = Reasoning, Temperature = Temperature, Seed = Seed, AnswerSchema = AnswerSchema, CorrelationId = CorrelationId,
+                IsCompaction = IsCompaction, CompactionInstructions = CompactionInstructions
             };
         }
 
@@ -74,6 +76,16 @@ namespace OutWit.Shared.Intelligence.Providers.Model
 
         /// <summary>The JSON schema of the final answer; null for free text.</summary>
         public string? AnswerSchema { get; set; }
+
+        /// <summary>
+        /// Whether the service is asked for a summary of the messages instead of an answer: its text comes as the answer's, and
+        /// what the service wants back in the messages' place as the answer's continuation. For an endpoint that has
+        /// <see cref="IntelligenceCapability.Compaction"/>; every other refuses it. The messages may end with the model's.
+        /// </summary>
+        public bool IsCompaction { get; set; }
+
+        /// <summary>What the summary is to keep, in the place of the service's own words for it; null leaves it to the service.</summary>
+        public string? CompactionInstructions { get; set; }
 
         /// <summary>The host's id of the request, for its stream events and its logs.</summary>
         public string CorrelationId { get; set; } = Guid.NewGuid().ToString("N");
