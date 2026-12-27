@@ -65,7 +65,7 @@ namespace OutWit.Shared.Intelligence.Tools.Model
                    string.Equals(InputSchema, other.InputSchema, StringComparison.Ordinal) &&
                    string.Equals(OutputSchema, other.OutputSchema, StringComparison.Ordinal) &&
                    Effect == other.Effect && DataClass == other.DataClass && Affinity == other.Affinity && Replay == other.Replay &&
-                   MaximumTime == other.MaximumTime;
+                   MaximumTime == other.MaximumTime && string.Equals(Group, other.Group, StringComparison.Ordinal) && IsDeferred == other.IsDeferred;
         }
 
         /// <inheritdoc />
@@ -75,7 +75,8 @@ namespace OutWit.Shared.Intelligence.Tools.Model
             {
                 Owner = Owner, Name = Name, Version = Version, Title = Title, Description = Description,
                 InputSchema = InputSchema, OutputSchema = OutputSchema,
-                Effect = Effect, DataClass = DataClass, Affinity = Affinity, Replay = Replay, MaximumTime = MaximumTime
+                Effect = Effect, DataClass = DataClass, Affinity = Affinity, Replay = Replay, MaximumTime = MaximumTime,
+                Group = Group, IsDeferred = IsDeferred
             };
         }
 
@@ -145,6 +146,18 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         /// moment: its time is that of whoever calls it.
         /// </summary>
         public TimeSpan? MaximumTime { get; set; }
+
+        /// <summary>
+        /// What the tool belongs with, in a word or two for a model and for people (<c>reports</c>): a search among many tools
+        /// names the groups there are. Empty for none.
+        /// </summary>
+        public string Group { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Whether a model is not told of the tool until it looks for it: for one of many, seldom needed, whose description and
+        /// schema would be read with every request.
+        /// </summary>
+        public bool IsDeferred { get; set; }
 
         #endregion
     }

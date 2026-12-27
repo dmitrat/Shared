@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using OutWit.Shared.Intelligence.Providers;
 using OutWit.Shared.Intelligence.Providers.Model;
+using OutWit.Shared.Intelligence.Providers.Utils;
 
 namespace OutWit.Shared.Intelligence.Provider.Anthropic
 {
@@ -16,6 +17,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
     /// </summary>
     internal sealed class StreamReaderAnthropic
     {
+        #region Constants
+
+        private const string INPUT = "input";
+
+        #endregion
+
         #region Fields
 
         private readonly IntelligenceStreamAssembler m_assembler;
@@ -87,6 +94,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     {
                         Gathered(index, "thinking", thinking);
                         Gathered(index, "signature", thinking);
+                        if (m_fragments.Remove((index, INPUT), out var words) && IntelligenceConversationCheck.IsWholeArguments(words.ToString()))
+                            thinking[INPUT] = JsonNode.Parse(words.ToString());
                         m_kept.Add(ConversationWireAnthropic.Kept(place, thinking));
                     }
                     break;
@@ -143,7 +152,11 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     Add(events, m_assembler.Text(summary));
                     break;
 
-                case "thinking" or "redacted_thinking":
+                case ToolSearchAnthropic.RESULT:
+                    m_kept.Add(ConversationWireAnthropic.Kept(m_assembler.Break(), JsonNode.Parse(block.GetRawText())));
+                    break;
+
+                case "thinking" or "redacted_thinking" or ToolSearchAnthropic.USE:
                     // Text after a thinking block is a part of its own, so the block goes back between the two.
                     if (JsonNode.Parse(block.GetRawText()) is JsonObject thinking)
                     {
@@ -168,6 +181,14 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     {
                         m_streamedInputs.Add(index);
                         Add(events, m_assembler.Arguments(id, ConversationWireAnthropic.String(delta, "partial_json")));
+                    }
+                    else if (m_thinking.ContainsKey(index))
+                    {
+                        // The words of Claude's own search among the tools.
+                        if (!m_fragments.TryGetValue((index, INPUT), out var words))
+                            m_fragments[(index, INPUT)] = words = new StringBuilder();
+
+                        words.Append(ConversationWireAnthropic.String(delta, "partial_json"));
                     }
                     break;
 

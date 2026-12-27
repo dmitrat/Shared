@@ -125,9 +125,12 @@ namespace OutWit.Shared.Intelligence.Agent
                     }
 
                     m_run++;
+                    m_offer.Tell(call.Name);
                     var result = m_questions is not null && m_offer.IsQuestion(call.Name)
                         ? await m_questions.AskAsync(call, arguments.RootElement).ConfigureAwait(false)
-                        : await RunAsync(call, arguments.RootElement, token).ConfigureAwait(false);
+                        : m_offer.IsSearch(call.Name)
+                            ? Find(call, arguments.RootElement)
+                            : await RunAsync(call, arguments.RootElement, token).ConfigureAwait(false);
                     Completed(call, result, m_told.Of(call, result));
                 }
             }
@@ -168,6 +171,13 @@ namespace OutWit.Shared.Intelligence.Agent
             return IntelligenceMessage.Tools(calls.Select(call => m_answers.TryGetValue(call.CallId, out var answer)
                 ? answer
                 : new IntelligenceToolResultPart(call.CallId, string.Equals(call.CallId, m_running, StringComparison.Ordinal) ? CUT_WHILE_RUNNING : NOT_STARTED, isError: true)).ToArray());
+        }
+
+        // The search among the deferred tools is the session's own and runs nothing of the application.
+        private IntelligenceToolResult Find(IntelligenceToolCallPart call, JsonElement arguments)
+        {
+            m_events.Tell(IntelligenceAgentEventKind.ToolStarted, call);
+            return m_offer.Find(arguments);
         }
 
         private async Task<IntelligenceToolResult> RunAsync(IntelligenceToolCallPart call, JsonElement arguments, CancellationToken token)

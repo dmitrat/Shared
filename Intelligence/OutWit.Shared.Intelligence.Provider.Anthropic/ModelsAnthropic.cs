@@ -59,7 +59,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 (IntelligenceCapability.ToolChoice, choice), (IntelligenceCapability.StructuredOutput, IntelligenceCapabilityState.Supported),
                 (IntelligenceCapability.StructuredOutputWithTools, IntelligenceCapabilityState.Unsupported), (IntelligenceCapability.VisionInput, IntelligenceCapabilityState.Supported),
                 (IntelligenceCapability.ImageToolResults, IntelligenceCapabilityState.Supported),
-                (IntelligenceCapability.Compaction, ThinkingPolicyAnthropic.TakesCompaction(model) ? IntelligenceCapabilityState.Supported : IntelligenceCapabilityState.Unsupported));
+                (IntelligenceCapability.Compaction, ThinkingPolicyAnthropic.TakesCompaction(model) ? IntelligenceCapabilityState.Supported : IntelligenceCapabilityState.Unsupported),
+                (IntelligenceCapability.DeferredTools, ThinkingPolicyAnthropic.TakesToolSearch(model) ? IntelligenceCapabilityState.Supported : IntelligenceCapabilityState.Unsupported));
         }
 
         private static IntelligenceCapabilities Told(IntelligenceCapabilities capabilities, ModelInfo model, string name, IntelligenceCapability capability)

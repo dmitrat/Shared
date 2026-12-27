@@ -66,15 +66,15 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
             var summary = Summary(request, model);
             var turns = Turns(summary is null ? request.Messages : request.Messages.Skip(1).ToList(), ThinkingPolicyAnthropic.TakesHostMessages(model));
-            var tools = request.Tools
-                .Select(tool => new JsonObject { ["name"] = tool.Name, ["description"] = tool.Description, ["input_schema"] = JsonNode.Parse(tool.InputSchema) }).ToList();
+            ToolSearchAnthropic.Settle(turns, request, model);
+            var tools = ToolSearchAnthropic.Tools(request, model, out var lastTold);
             var hasInstructions = !string.IsNullOrEmpty(request.Instructions);
             if (isCached)
             {
                 // The service reads the tools, then the instructions, then the messages: a mark on the instructions keeps the
                 // tools too.
                 if (!hasInstructions)
-                    Mark(tools.LastOrDefault());
+                    Mark(lastTold);
 
                 foreach (var turn in turns.Where(turn => turn["role"]?.GetValue<string>() == "user").TakeLast(MARKED_TURNS))
                     Mark((turn[CONTENT] as JsonArray)?.LastOrDefault() as JsonObject);
@@ -166,6 +166,10 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                         break;
 
                     case "thinking" or "redacted_thinking":
+                        thinking.Add(Kept(parts.Count, JsonNode.Parse(json.GetRawText())));
+                        break;
+
+                    case ToolSearchAnthropic.USE or ToolSearchAnthropic.RESULT:
                         thinking.Add(Kept(parts.Count, JsonNode.Parse(json.GetRawText())));
                         break;
 

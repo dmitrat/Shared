@@ -68,7 +68,7 @@ var answer = await provider.SendAsync(new IntelligenceRequest
 | `IIntelligenceConversationProvider` | `ConverseAsync(IntelligenceConversationRequest)`: messages in turn, tools the model may call; its `Capabilities` say what the endpoint is known to do |
 | `IIntelligenceStreamingProvider` | `StreamAsync`: the same answer told as it comes, ended by exactly one `Completed` (with the response) or one `Failed` |
 | `IntelligenceMessage` | who speaks (`User`, `Assistant`, `Tool`) and what, in parts: `IntelligenceTextPart`, `IntelligenceImagePart` (bytes the host holds; no link is ever fetched; its `Description` (3.3.0) is for a model that does not see, and no provider sends it), `IntelligenceToolCallPart`, `IntelligenceToolResultPart`; an assistant's message may carry what its provider needs back (Claude's thinking with tool uses), opaque and bound to that provider; a text part with `IsContext` (3.2.0) is the application's state said beside a person's words, sent as any text; the message's `Text` is all of it, and `Words` (3.2.0) is what the person said |
-| `IntelligenceToolDeclaration` / `IntelligenceToolChoice` | the tools a model is told of, and whether and which it may or must call (a choice cannot be changed once made: `AUTO`, `NONE` and `REQUIRED` are shared) |
+| `IntelligenceToolDeclaration` / `IntelligenceToolChoice` | the tools a model is told of (one with `IsDeferred` (3.3.0) only once it looked for it, below), and whether and which it may or must call (a choice cannot be changed once made: `AUTO`, `NONE` and `REQUIRED` are shared) |
 | `IntelligenceConversationResponse` | the model's message, why it stopped (`ToolCalls` is not a final answer), the model, the tokens (`IntelligenceUsage`: a count not given is null; `InputTokens` counts every input token, those read from or written to the service's cache included, the same for every provider, and `CachedInputTokens` is the part of them read from the cache); `IsContinuationDropped` (3.2.0) says the service would not take back some of what the history carried for it and answered without |
 | `IntelligenceCapabilities` | each capability `Supported`, `Unsupported` or `Unknown`, and where that is known from; a vendor's or a model's name proves nothing |
 | `IntelligenceConversationCheck` | the rules every provider holds a request to before sending it: the conversation begins with a person's message and ends with a person's message or the tools' answers (never the model's: a prefill not every model takes); each tool answer answers a call of the message before, every call is answered, nobody says what is not theirs; a tool's name is 1 to 64 of letters, digits, `_` and `-`, as every vendor takes it; an answer's schema is a JSON object |
@@ -126,6 +126,11 @@ much of a model's context a request over the connection gets. A stream may begin
 the messages' place is its `Continuation`: a message with both and `SummaryTo` set, first in a later request, stands for
 what it sums up, and is sent as text to a service that did not make it. Only an endpoint with
 `IntelligenceCapability.Compaction` takes such a request; the others refuse it before anything is sent.
+
+## Tools a model looks for first (3.3.0)
+
+`IntelligenceToolDeclaration.IsDeferred` marks a tool the model is told of only once it searched for it, for an endpoint
+that searches itself (`IntelligenceCapability.DeferredTools`). The others tell it at once, like any other tool.
 
 ## What a provider does not do
 

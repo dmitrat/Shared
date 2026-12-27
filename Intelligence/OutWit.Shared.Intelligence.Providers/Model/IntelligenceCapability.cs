@@ -53,6 +53,11 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// <summary>
         /// Summing up a conversation's messages itself, for a later request to go on from.
         /// </summary>
-        Compaction
+        Compaction,
+
+        /// <summary>
+        /// Searching itself among tools the model is not told of at once.
+        /// </summary>
+        DeferredTools
     }
 }

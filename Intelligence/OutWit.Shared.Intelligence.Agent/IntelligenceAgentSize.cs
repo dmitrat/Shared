@@ -31,13 +31,13 @@ namespace OutWit.Shared.Intelligence.Agent
         }
 
         /// <summary>
-        /// Those of what every request holds beside its messages: the instructions and the tools.
+        /// Those of what every request holds beside its messages: the instructions and the tools the model is told of.
         /// </summary>
         /// <param name="request">A request.</param>
         /// <returns>The tokens.</returns>
         public static int Beside(IntelligenceConversationRequest request)
         {
-            return Of(request.Instructions.Length + request.Tools.Sum(tool => tool.Name.Length + tool.Description.Length + tool.InputSchema.Length));
+            return Of(request.Instructions.Length + request.Tools.Where(tool => !tool.IsDeferred).Sum(tool => tool.Name.Length + tool.Description.Length + tool.InputSchema.Length));
         }
 
         private static int Of(IntelligencePart part)

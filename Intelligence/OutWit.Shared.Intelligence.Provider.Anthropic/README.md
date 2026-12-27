@@ -80,6 +80,13 @@ its thinking. Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5.5, Fable and Myt
 apart, are the response's `Usage`. A model that takes no such block reads the summary as text, and so does Claude when it
 refuses to take one back: the request is asked once more, with `IsContinuationDropped`.
 
+**Tools Claude looks for first (3.3.0).** A tool with `IsDeferred` goes with `defer_loading`, and Claude's own search
+(`tool_search_tool_bm25_20251119`, no beta) stands before those: they are read, paid for and held to only once found, so
+one may join a conversation or leave it unfound without a refusal. What Claude searched and found is kept with its
+message's thinking and goes back where it stood; a search the answer broke off before its result does not, and a tool no
+longer declared is taken out of what was found, since the service refuses a name it does not know. The models Claude's documentation does not name for it (Sonnet 4.5 and
+those before 4.5) are told of every tool at once, and `Capabilities` say so.
+
 **The models (3.3.0).** The provider is an `IIntelligenceModelCatalog`: `ListAsync` and `FindAsync` ask
 `GET /v1/models`, which costs no tokens and needs no model chosen. Each model has its name, its context and output limits
 and its capabilities as the service reports them (`EndpointReported`); what the service does not say comes from the
@@ -96,7 +103,7 @@ The provider, its factory and its plugin stay in this package's root namespace; 
 
 ## 3.3.0
 
-The cache, the models, the reasons and the summaries, as above. Nothing a host wrote for 3.2 has to change:
+The cache, the models, the reasons, the summaries and the search among tools, as above. Nothing a host wrote for 3.2 has to change:
 [MIGRATION.md](https://github.com/dmitrat/Shared/blob/main/Intelligence/MIGRATION.md).
 
 ## 3.2.0

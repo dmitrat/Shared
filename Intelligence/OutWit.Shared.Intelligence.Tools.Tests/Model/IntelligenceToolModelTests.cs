@@ -46,7 +46,7 @@ public class IntelligenceToolModelTests
         {
             Owner = "verify", Name = "verify_run", Version = "2", Title = "Run", Description = "Runs.", InputSchema = "{\"type\":\"object\"}",
             OutputSchema = "{\"type\":\"object\"}", Effect = IntelligenceToolEffect.Compute, DataClass = IntelligenceToolDataClass.Confidential,
-            Affinity = IntelligenceToolAffinity.Background, Replay = IntelligenceToolReplay.NonIdempotent
+            Affinity = IntelligenceToolAffinity.Background, Replay = IntelligenceToolReplay.NonIdempotent, MaximumTime = TimeSpan.FromMinutes(5), Group = "checks", IsDeferred = true
         };
         var copy = definition.Clone();
 
@@ -54,6 +54,14 @@ public class IntelligenceToolModelTests
         {
             Assert.That(copy.Is(definition), Is.True);
             Assert.That(copy, Is.Not.SameAs(definition));
+            Assert.That((copy.MaximumTime, copy.Group, copy.IsDeferred), Is.EqualTo(((TimeSpan?)TimeSpan.FromMinutes(5), "checks", true)));
+            copy.IsDeferred = false;
+            Assert.That(copy.Is(definition), Is.False);
+            copy.IsDeferred = true;
+            copy.Group = "";
+            Assert.That(copy.Is(definition), Is.False);
+            copy.Group = "checks";
+            Assert.That(copy.Is(definition), Is.True);
             copy.Replay = IntelligenceToolReplay.Idempotent;
             Assert.That(copy.Is(definition), Is.False);
         });

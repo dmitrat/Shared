@@ -57,7 +57,8 @@ it held:
   `IntelligenceMessage.Words`, which leaves it out.
 - **The tools are those of the moment the session opened**, in the order of their names. `Offers` chooses them then, and
   is asked again at each call: a tool it no longer lets through, or that is no longer registered, stays in the list and
-  its call is answered `NotAvailable`. A tool registered later waits for the next session.
+  its call is answered `NotAvailable`. A tool registered later waits for the next session, unless it is a deferred one
+  (below).
 - **Reasoning the service would not take back is let go** (`IntelligenceConversationResponse.IsContinuationDropped`):
   the words and the calls stay, and the next request does not meet the same refusal.
 
@@ -139,6 +140,30 @@ await using var session = runtime.OpenSession(new IntelligenceAgentSessionOption
 
 A summary loses what it does not say. Keep what must not be lost in the application's state or behind a tool, where the
 model can read it again.
+
+## An application of many tools (3.3.0)
+
+The description and the schema of every tool are read with every request: sixty of them take seven or eight thousand
+tokens, which costs money with a cloud model and fills the context of a local one. A tool registered with `IsDeferred`
+is not told to the model until the model looks for it; `Group` says what it belongs with. Leave the few that are needed
+in most conversations as they are.
+
+- **A service that searches itself** (Claude: `IntelligenceCapability.DeferredTools`) is given the deferred tools marked,
+  and nothing else changes for the host: what Claude searched and found is kept on its message and given back.
+- **Everywhere else** the session offers a tool of its own, `tools_find` (`IntelligenceAgentRuntime.FIND_TOOLS`), and one
+  line in the instructions that says when to call it. It ranks the tools by the words of their names, titles, groups and
+  descriptions; those found are told from the next request on, after the others. Its calls come as events like any
+  other, and count in the budget; no policy is asked, since it runs nothing of the application.
+- The words are compared as they are written, not translated: name the groups and describe the tools in one language.
+- **Modules may come and go in a conversation.** A deferred tool registered meanwhile can be found at once; one that is no
+  longer registered answers `NotAvailable`. A session that had no deferred tool when it opened has no search.
+- A conversation opened again has the tools it had found, in the order it found them.
+- A deferred tool called by its right name runs, however the model came by the name. The dispatcher and its policy see
+  every call as before: a deferred tool is not a hidden one, and `Offers` is still what keeps a tool from the model.
+
+Two local models with 47 tools, five requests each (Gemma 4 12B, Qwen 3 4B): both made every call right with the tools
+deferred, as they did with all of them told, on a quarter to a half of the input tokens. A model that thinks before it
+searches needs room for it in `MaximumOutputTokens`.
 
 ## The host's look at an answer (3.3.0)
 
@@ -237,7 +262,7 @@ approval request.
 
 A conversation can be kept and opened again, a turn says why it ended in a code, a host can look at an answer before the
 turn ends with it, the model can ask the person, a tool may take long or answer with an image, the application may begin a turn, words
-may be said while one runs, and a conversation may grow longer than its model takes, as above. Nothing a host wrote for 3.2 has to change.
+may be said while one runs, a conversation may grow longer than its model takes, and an application may have many tools, as above. Nothing a host wrote for 3.2 has to change.
 
 ## 3.2.0
 

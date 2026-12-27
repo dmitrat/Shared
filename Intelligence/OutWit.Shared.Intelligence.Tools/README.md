@@ -9,7 +9,7 @@ validation, the same policy and the same kinds of answer.
 
 | Type | What |
 |---|---|
-| `IntelligenceToolDefinition` | what a tool is: its owner, name (1-64 of letters, digits, `_`, `-`), version, title, description, the canonical JSON schema of its arguments (and of its answer, when declared), and what a call does: `Effect`, `DataClass`, `Affinity`, `Replay` |
+| `IntelligenceToolDefinition` | what a tool is: its owner, name (1-64 of letters, digits, `_`, `-`), version, title, description, the canonical JSON schema of its arguments (and of its answer, when declared), what a call does: `Effect`, `DataClass`, `Affinity`, `Replay`, and (3.3.0) how long it may take (`MaximumTime`), what it belongs with (`Group`) and whether a model has to look for it first (`IsDeferred`, for one of many tools: `OutWit.Shared.Intelligence.Agent` says how) |
 | `IIntelligenceToolHandler` | what runs it; `IntelligenceToolHandlerJson` for the common shape, a function from the arguments to a JSON answer; `IntelligenceToolHandlerResult` (3.3.0) for an answer of several parts |
 | `IntelligenceToolContribution` | a definition and its handler, as an owner registers them |
 | `IIntelligenceToolRegistry` / `IntelligenceToolRegistry` | the tools, in the order they came, one to a name: a second tool of a name is refused (`IntelligenceToolCollisionException`) and never stands in for the first; `Register` returns a lease that retires the tool; `Snapshot` gives a catalog that never changes, with a revision (an entry keeps its own copy of the definition and gives out copies) |

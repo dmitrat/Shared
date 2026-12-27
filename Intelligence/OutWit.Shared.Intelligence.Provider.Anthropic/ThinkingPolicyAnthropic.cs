@@ -51,6 +51,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             "claude-mythos-preview", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2"
         ];
 
+        // The models that search among the tools they are not told of at once: all that sum up, and two before them.
+        private static readonly string[] TOOL_SEARCH = [.. COMPACTION, "claude-haiku-4-5", "claude-opus-4-5"];
+
         // The thinking the service would not take back is dropped, and the request answered without it.
         private static readonly JsonElement DROPPING =
             JsonDocument.Parse("""{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}}""").RootElement.Clone();
@@ -128,6 +131,16 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         internal static bool TakesCompaction(string model)
         {
             return Matches(model, COMPACTION);
+        }
+
+        /// <summary>
+        /// Whether a model searches among deferred tools itself.
+        /// </summary>
+        /// <param name="model">The model the request is sent to.</param>
+        /// <returns>True when it does; any other is told of every tool at once.</returns>
+        internal static bool TakesToolSearch(string model)
+        {
+            return Matches(model, TOOL_SEARCH);
         }
 
         /// <summary>

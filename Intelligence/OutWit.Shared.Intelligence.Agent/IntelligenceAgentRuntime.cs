@@ -12,6 +12,15 @@ namespace OutWit.Shared.Intelligence.Agent
     /// </summary>
     public sealed class IntelligenceAgentRuntime : IIntelligenceAgentRuntime
     {
+        #region Constants
+
+        /// <summary>
+        /// The session's own tool that finds the deferred tools, where the model's service does not search among them itself.
+        /// </summary>
+        public const string FIND_TOOLS = "tools_find";
+
+        #endregion
+
         #region Fields
 
         private readonly IIntelligenceToolRegistry m_registry;

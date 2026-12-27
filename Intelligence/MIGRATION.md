@@ -25,6 +25,9 @@ Everything is added; nothing needs to be rewritten. What a host may notice:
   (`IntelligenceMessage.SummaryTo`): store it like the others, and do not show it as a person's words (`Words` is empty).
   `IntelligenceCapability.Compaction`, `IntelligenceConversationRequest.IsCompaction` and
   `IntelligenceModelInfo.GivenContextTokens` are new.
+- **A tool may wait until it is looked for.** `IntelligenceToolDefinition.IsDeferred` and `Group` are new; with no deferred
+  tool nothing changes. With one, a session offers a tool of its own, `tools_find`, unless the model's service searches
+  itself: the application may offer none of that name.
 - `RunTurnAsync(new("..."))` no longer says which turn it means: name `IntelligenceUserTurn`.
 - A null turn is refused by `RunTurnAsync` itself, not by the first event asked of it.
 - **Ollama has a provider of its own**, `OutWit.Shared.Intelligence.Provider.Ollama` (key `ollama`). A connection to it
