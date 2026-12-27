@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using OutWit.Shared.Intelligence.Agent.Model;
+using OutWit.Shared.Intelligence.Clock;
 using OutWit.Shared.Intelligence.Providers.Exceptions;
 using OutWit.Shared.Intelligence.Providers.Interfaces;
 using OutWit.Shared.Intelligence.Providers.Model;
@@ -17,7 +18,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private readonly IntelligenceAgentSessionOptions m_options;
 
-        private readonly IntelligenceAgentClock m_clock;
+        private readonly PausableClock m_clock;
 
         private readonly IntelligenceAgentTurnEvents m_events;
 
@@ -27,7 +28,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
         #region Constructors
 
-        public IntelligenceAgentModel(IntelligenceAgentSessionOptions options, IntelligenceAgentClock clock, IntelligenceAgentTurnEvents events)
+        public IntelligenceAgentModel(IntelligenceAgentSessionOptions options, PausableClock clock, IntelligenceAgentTurnEvents events)
         {
             m_options = options;
             m_clock = clock;

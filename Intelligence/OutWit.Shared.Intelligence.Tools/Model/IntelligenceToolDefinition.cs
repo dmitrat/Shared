@@ -14,6 +14,8 @@ namespace OutWit.Shared.Intelligence.Tools.Model
     {
         #region Constants
 
+        private static readonly TimeSpan LONGEST = TimeSpan.FromDays(1);
+
         /// <summary>
         /// The schema of a tool that takes no arguments.
         /// </summary>
@@ -41,6 +43,9 @@ namespace OutWit.Shared.Intelligence.Tools.Model
                 || !Enum.IsDefined(typeof(IntelligenceToolAffinity), Affinity) || !Enum.IsDefined(typeof(IntelligenceToolReplay), Replay))
                 return $"the tool '{Name}' declares a value its enumerations do not have";
 
+            if (MaximumTime is { } time && (time <= TimeSpan.Zero || time > LONGEST))
+                return $"the tool '{Name}' declares a time that is none: more than zero, up to {LONGEST.TotalDays:0} days";
+
             return null;
         }
 
@@ -59,7 +64,8 @@ namespace OutWit.Shared.Intelligence.Tools.Model
                    string.Equals(Description, other.Description, StringComparison.Ordinal) &&
                    string.Equals(InputSchema, other.InputSchema, StringComparison.Ordinal) &&
                    string.Equals(OutputSchema, other.OutputSchema, StringComparison.Ordinal) &&
-                   Effect == other.Effect && DataClass == other.DataClass && Affinity == other.Affinity && Replay == other.Replay;
+                   Effect == other.Effect && DataClass == other.DataClass && Affinity == other.Affinity && Replay == other.Replay &&
+                   MaximumTime == other.MaximumTime;
         }
 
         /// <inheritdoc />
@@ -69,7 +75,7 @@ namespace OutWit.Shared.Intelligence.Tools.Model
             {
                 Owner = Owner, Name = Name, Version = Version, Title = Title, Description = Description,
                 InputSchema = InputSchema, OutputSchema = OutputSchema,
-                Effect = Effect, DataClass = DataClass, Affinity = Affinity, Replay = Replay
+                Effect = Effect, DataClass = DataClass, Affinity = Affinity, Replay = Replay, MaximumTime = MaximumTime
             };
         }
 
@@ -132,6 +138,13 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         /// Whether a call may be made again after its outcome was lost.
         /// </summary>
         public IntelligenceToolReplay Replay { get; set; } = IntelligenceToolReplay.ReadOnly;
+
+        /// <summary>
+        /// How long a call may take, for a tool that takes long (the analysis of a day's record): the dispatcher cancels one
+        /// that takes longer, and an agent's turn does not count the call's time as its own. Null for a tool that answers in a
+        /// moment: its time is that of whoever calls it.
+        /// </summary>
+        public TimeSpan? MaximumTime { get; set; }
 
         #endregion
     }

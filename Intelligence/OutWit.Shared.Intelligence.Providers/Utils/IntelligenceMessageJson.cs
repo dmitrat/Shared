@@ -42,6 +42,8 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
 
         private const string IS_WITHDRAWN = "isWithdrawn";
 
+        private const string IS_FROM_HOST = "isFromHost";
+
         private const string TYPE = "type";
 
         private const string TEXT = "text";
@@ -164,6 +166,8 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
                 writer.WriteString(CONTINUATION_PROVIDER, message.ContinuationProvider);
             if (message.IsWithdrawn)
                 writer.WriteBoolean(IS_WITHDRAWN, true);
+            if (message.IsFromHost)
+                writer.WriteBoolean(IS_FROM_HOST, true);
 
             writer.WriteEndObject();
         }
@@ -243,7 +247,7 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
             var read = new IntelligenceMessage
             {
                 Role = role, Parts = Parts(parts, attachments), Continuation = String(message, CONTINUATION), ContinuationProvider = String(message, CONTINUATION_PROVIDER),
-                IsWithdrawn = Boolean(message, IS_WITHDRAWN)
+                IsWithdrawn = Boolean(message, IS_WITHDRAWN), IsFromHost = Boolean(message, IS_FROM_HOST)
             };
             if (String(message, ID) is { Length: > 0 } id)
                 read.Id = id;

@@ -89,6 +89,26 @@ chooses (`describeFault`); by default none of the exception's. A call whose own 
 call ended is dropped. The result the caller gets is a copy, named for its call: a result a handler keeps and gives
 again is never changed.
 
+## The time of a call (3.3.0)
+
+- **A tool that takes long** says how long it may: `IntelligenceToolDefinition.MaximumTime`. The dispatcher cancels a call
+  that takes longer and answers `TIME_SPENT`: as `Failed` for a tool that only reads, as `OutcomeUnknown` for any other,
+  since it is not known how far it came. An agent's turn does not count such a call's time as its own. Without a limit a
+  call lasts as long as its caller lets it.
+- **A tool that asks a person** says so, whether through the application's own dialog or in any other way, and their time
+  counts against no limit:
+
+```csharp
+IntelligenceToolHandlerJson.OfCall(async (call, ct) =>
+{
+    using (call.PersonIsAsked())
+        return Answer(await dialog.ShowAsync(ct));
+})
+```
+
+  Who measures the call is told through `IntelligenceToolInvocation.PersonTime`: an agent sets it; a host that calls tools
+  for others may.
+
 ## What it does not do
 
 It runs no model, speaks no protocol and draws no user interface: those are the providers, an MCP adapter and the

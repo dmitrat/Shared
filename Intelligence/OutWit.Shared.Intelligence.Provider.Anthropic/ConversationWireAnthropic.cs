@@ -58,7 +58,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             if (choice.Kind is IntelligenceToolChoiceKind.Required or IntelligenceToolChoiceKind.Specific && !ThinkingPolicyAnthropic.TakesForcedChoice(model))
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.ToolChoice);
 
-            var turns = Turns(request.Messages);
+            var turns = Turns(request.Messages, ThinkingPolicyAnthropic.TakesHostMessages(model));
             var tools = request.Tools
                 .Select(tool => new JsonObject { ["name"] = tool.Name, ["description"] = tool.Description, ["input_schema"] = JsonNode.Parse(tool.InputSchema) }).ToList();
             var hasInstructions = !string.IsNullOrEmpty(request.Instructions);
@@ -208,27 +208,59 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         // The messages as the API's turns: a person's message right after the tools' answers is one user turn with them,
         // the answers first, as the API wants a turn that answers tool uses.
-        private static List<JsonObject> Turns(IReadOnlyList<IntelligenceMessage> messages)
+        private static List<JsonObject> Turns(IReadOnlyList<IntelligenceMessage> messages, bool takesHostMessages)
         {
             var turns = new List<JsonObject>();
-            foreach (var message in messages)
+            for (var index = 0; index < messages.Count; index++)
             {
-                var (role, content) = Message(message);
-                if (role == "user" && turns.Count > 0 && turns[^1]["role"]?.GetValue<string>() == "user" && turns[^1]["content"] is JsonArray before)
+                if (takesHostMessages && HostWords(messages, index) is { } words)
                 {
-                    foreach (var block in content.ToList())
-                    {
-                        content.Remove(block);
-                        before.Add(block);
-                    }
-
+                    var beside = messages[index].Clone();
+                    beside.Parts = beside.Parts.Where(part => part is not IntelligenceTextPart { IsContext: false }).ToList();
+                    Add(turns, Message(beside));
+                    turns.Add(new JsonObject { ["role"] = "system", [CONTENT] = words });
                     continue;
                 }
 
-                turns.Add(new JsonObject { ["role"] = role, ["content"] = content });
+                Add(turns, Message(messages[index]));
             }
 
             return turns;
+        }
+
+        // The application's own words, where the service has a place for them: right after a person's turn, before the
+        // model's or at the end. After the tools' answers they go with these: some models take the application's message
+        // there for a stranger's.
+        private static JsonArray? HostWords(IReadOnlyList<IntelligenceMessage> messages, int index)
+        {
+            var message = messages[index];
+            if (!message.IsFromHost || message.Role != IntelligenceRole.User || !message.Parts.Any(part => part is IntelligenceTextPart { IsContext: true }))
+                return null;
+
+            if (index > 0 && messages[index - 1].Role == IntelligenceRole.Tool || index + 1 < messages.Count && messages[index + 1].Role != IntelligenceRole.Assistant)
+                return null;
+
+            var words = new JsonArray();
+            foreach (var text in message.Parts.OfType<IntelligenceTextPart>().Where(part => !part.IsContext))
+                Add(words, Text(text.Text));
+
+            return words.Count == 0 ? null : words;
+        }
+
+        private static void Add(List<JsonObject> turns, (string Role, JsonArray Content) turn)
+        {
+            var (role, content) = turn;
+            if (role != "user" || turns.Count == 0 || turns[^1]["role"]?.GetValue<string>() != "user" || turns[^1][CONTENT] is not JsonArray before)
+            {
+                turns.Add(new JsonObject { ["role"] = role, [CONTENT] = content });
+                return;
+            }
+
+            foreach (var block in content.ToList())
+            {
+                content.Remove(block);
+                before.Add(block);
+            }
         }
 
         private static (string Role, JsonArray Content) Message(IntelligenceMessage message)

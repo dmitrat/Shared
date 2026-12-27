@@ -50,6 +50,11 @@ sent with tools. The latest models (Opus and Sonnet 5.5 and 5.6, Fable and Mytho
 a tool, whatever their thinking: `Required` or `Specific` is refused before anything is sent
 (`IntelligenceCapabilityException`), and the provider's `Capabilities` say so for its connection's model.
 
+**The application's words (3.3.0).** A message of the application (`IntelligenceMessage.IsFromHost`) goes as a `system`
+message inside the conversation, right after a person's turn that says whose words follow, where Claude takes one: Opus
+4.8 and later, Sonnet 5.5 and 5.6, Haiku 5.5, Fable and Mythos 5 and later. For other models, beside the tools' answers
+and before a person's words it is text in the person's turn, said to be the application's.
+
 **Thinking and what came before it (3.2.0).** The latest models take a thinking block back only after the instructions,
 the tools and the messages it first came after; when any of that changed, the request is refused with HTTP 400. A host
 keeps a conversation by adding to it and changing nothing (`OutWit.Shared.Intelligence.Agent` does). A conversation whose

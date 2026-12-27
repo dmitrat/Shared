@@ -13,7 +13,7 @@ namespace OutWit.Shared.Intelligence.Agent.Model
     /// What a session is opened with, fixed for its life: the model and its provider, the host's instructions, the
     /// budget of a turn, which tools are offered, where the application's state comes from, and who approves a call that
     /// needs a person. A different model is a different session: one opened with the history of the other goes on from it.
-    /// The services it names (the provider, the filter of offers, the context providers, the broker, the review) are
+    /// The services it names (the provider, the filter of offers, the context providers, the brokers, the review) are
     /// compared and copied by reference.
     /// </summary>
     public sealed class IntelligenceAgentSessionOptions : ModelBase
@@ -27,7 +27,7 @@ namespace OutWit.Shared.Intelligence.Agent.Model
                    string.Equals(ModelId, other.ModelId, StringComparison.Ordinal) && string.Equals(Instructions, other.Instructions, StringComparison.Ordinal) &&
                    Reasoning == other.Reasoning && Budget.Is(other.Budget, tolerance) && IsStreamed == other.IsStreamed && ReferenceEquals(Offers, other.Offers) &&
                    Context.Count == other.Context.Count && Context.Zip(other.Context).All(pair => ReferenceEquals(pair.First, pair.Second)) &&
-                   ReferenceEquals(Approvals, other.Approvals) && string.Equals(Principal, other.Principal, StringComparison.Ordinal) &&
+                   ReferenceEquals(Approvals, other.Approvals) && ReferenceEquals(Questions, other.Questions) && string.Equals(Principal, other.Principal, StringComparison.Ordinal) &&
                    string.Equals(Origin, other.Origin, StringComparison.Ordinal) && string.Equals(Label, other.Label, StringComparison.Ordinal) &&
                    ReferenceEquals(Review, other.Review) && string.Equals(SessionId, other.SessionId, StringComparison.Ordinal) &&
                    History.Count == other.History.Count && History.Zip(other.History).All(pair => pair.First.Is(pair.Second, tolerance));
@@ -39,7 +39,7 @@ namespace OutWit.Shared.Intelligence.Agent.Model
             return new IntelligenceAgentSessionOptions
             {
                 Provider = Provider, ModelId = ModelId, Instructions = Instructions, Reasoning = Reasoning, Budget = Budget.Clone(), IsStreamed = IsStreamed,
-                Offers = Offers, Context = Context.ToArray(), Approvals = Approvals, Principal = Principal, Origin = Origin, Label = Label,
+                Offers = Offers, Context = Context.ToArray(), Approvals = Approvals, Questions = Questions, Principal = Principal, Origin = Origin, Label = Label,
                 Review = Review, SessionId = SessionId, History = History.Select(message => message.Clone()).ToArray()
             };
         }
@@ -81,6 +81,12 @@ namespace OutWit.Shared.Intelligence.Agent.Model
 
         /// <summary>Who asks a person to approve a call; null runs no call that needs approval.</summary>
         public IIntelligenceApprovalBroker? Approvals { get; init; }
+
+        /// <summary>
+        /// Who puts the model's questions to the person: with it the model is offered <see cref="IntelligenceQuestion.TOOL_NAME"/>;
+        /// null offers no way to ask.
+        /// </summary>
+        public IIntelligenceQuestionBroker? Questions { get; init; }
 
         /// <summary>Who looks at the model's answer before a turn ends with it; null when no one does.</summary>
         public IIntelligenceAnswerReview? Review { get; init; }

@@ -20,7 +20,8 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
             {"id":"m1","role":"user","parts":[{"type":"text","text":"Is this fine?"},{"type":"text","text":"page: runs","isContext":true,"contextMark":"{\"page\":\"0A\"}"},{"type":"image","mediaType":"image/png","data":"AQID"}]},
             {"id":"m2","role":"assistant","parts":[{"type":"text","text":"Let me look."},{"type":"toolCall","callId":"c1","name":"measure","arguments":"{\"lead\": 2}"}],"continuation":"[{\"at\":0}]","continuationProvider":"anthropic"},
             {"id":"m3","role":"tool","parts":[{"type":"toolResult","callId":"c1","isError":true,"content":[{"type":"text","text":"no lead 2"}]}]},
-            {"id":"m4","role":"assistant","parts":[{"type":"text","text":"Yes."}],"isWithdrawn":true}]}
+            {"id":"m4","role":"assistant","parts":[{"type":"text","text":"Yes."}],"isWithdrawn":true},
+            {"id":"m5","role":"user","parts":[{"type":"text","text":"The application says this:\n","isContext":true},{"type":"text","text":"Finished."}],"isFromHost":true}]}
             """;
 
         #endregion
@@ -48,7 +49,7 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
             {
                 Assert.That(read.Select(message => (message.Id, message.Role)), Is.EqualTo(new[]
                 {
-                    ("m1", IntelligenceRole.User), ("m2", IntelligenceRole.Assistant), ("m3", IntelligenceRole.Tool), ("m4", IntelligenceRole.Assistant)
+                    ("m1", IntelligenceRole.User), ("m2", IntelligenceRole.Assistant), ("m3", IntelligenceRole.Tool), ("m4", IntelligenceRole.Assistant), ("m5", IntelligenceRole.User)
                 }));
                 Assert.That(read[0].Words, Is.EqualTo("Is this fine?"));
                 Assert.That(((IntelligenceTextPart)read[0].Parts[1]).ContextMark, Is.EqualTo("""{"page":"0A"}"""));
@@ -57,6 +58,7 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
                 Assert.That((read[1].Continuation, read[1].ContinuationProvider), Is.EqualTo(("""[{"at":0}]""", "anthropic")));
                 Assert.That(((IntelligenceToolResultPart)read[2].Parts[0]).IsError, Is.True);
                 Assert.That((read[3].IsWithdrawn, read[3].Words, read[3].Text), Is.EqualTo((true, "", "Yes.")));
+                Assert.That((read[4].IsFromHost, read[4].Words, read[0].IsFromHost), Is.EqualTo((true, "Finished.", false)));
                 Assert.That(JsonNode.DeepEquals(JsonNode.Parse(IntelligenceMessageJson.Write(read)), JsonNode.Parse(FIRST_FORMAT)), Is.True,
                     "and what is written now says the same");
             });

@@ -23,6 +23,12 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <summary>The tool is not among those offered, is no longer here, or cannot be used at the moment.</summary>
         public const string NOT_OFFERED = "not-offered";
 
+        /// <summary>The person gave no answer to the model's question.</summary>
+        public const string NOT_ANSWERED = "not-answered";
+
+        /// <summary>The application could not ask the person, or could not read their answer.</summary>
+        public const string NOT_ASKED = "not-asked";
+
         /// <summary>The turn ended before the call started.</summary>
         public const string NOT_STARTED = "not-started";
 

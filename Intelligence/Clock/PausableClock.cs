@@ -2,14 +2,14 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 
-namespace OutWit.Shared.Intelligence.Agent
+namespace OutWit.Shared.Intelligence.Clock
 {
     /// <summary>
-    /// A turn's time: the token that ends it when the budget's time is spent, stopped while a person decides on a call,
-    /// so their time is theirs. A time the timer cannot hold (zero, negative, longer than about 49 days, the largest
+    /// The time of a turn or of a call: the token that ends it when its time is spent, stopped while a person is asked, so
+    /// their time is theirs. A time the timer cannot hold (zero, negative, longer than about 49 days, the largest
     /// span) is no limit at all.
     /// </summary>
-    internal sealed class IntelligenceAgentClock : IDisposable
+    internal sealed class PausableClock : IDisposable
     {
         #region Constants
 
@@ -36,9 +36,9 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <summary>
         /// Starts the clock.
         /// </summary>
-        /// <param name="outer">The turn's own token: cancelled by the session, the caller or a reader that left.</param>
-        /// <param name="limit">The budget's time.</param>
-        public IntelligenceAgentClock(CancellationToken outer, TimeSpan limit)
+        /// <param name="outer">The token of whoever wants it done, which no clock stops.</param>
+        /// <param name="limit">How long it may take.</param>
+        public PausableClock(CancellationToken outer, TimeSpan limit)
         {
             Outer = outer;
             m_timeout = CancellationTokenSource.CreateLinkedTokenSource(outer);
@@ -52,7 +52,7 @@ namespace OutWit.Shared.Intelligence.Agent
         #region Functions
 
         /// <summary>
-        /// Stops the clock while a person decides; <see cref="Resume"/> starts it again where it stood.
+        /// Stops the clock while a person is asked; <see cref="Resume"/> starts it again where it stood.
         /// </summary>
         public void Pause()
         {
@@ -86,11 +86,9 @@ namespace OutWit.Shared.Intelligence.Agent
             if (m_limit is not { } limit || m_timeout.IsCancellationRequested)
                 return;
 
+            // Even a time already spent ends on the timer: what a cancellation runs at once never runs under the lock here.
             var left = limit - m_running.Elapsed;
-            if (left <= TimeSpan.Zero)
-                m_timeout.Cancel();
-            else
-                m_timeout.CancelAfter(left);
+            m_timeout.CancelAfter(left > TimeSpan.Zero ? left : TimeSpan.Zero);
         }
 
         #endregion
@@ -107,13 +105,13 @@ namespace OutWit.Shared.Intelligence.Agent
 
         #region Properties
 
-        /// <summary>The turn's own token, which no clock stops: a person's decision is still cancelled by it.</summary>
+        /// <summary>The token no clock stops: a person's decision is still cancelled by it.</summary>
         public CancellationToken Outer { get; }
 
-        /// <summary>Ends the turn: cancelled with the turn, or when its time is spent.</summary>
+        /// <summary>Cancelled with <see cref="Outer"/>, or when the time is spent.</summary>
         public CancellationToken Token => m_timeout.Token;
 
-        /// <summary>Whether the turn's time is spent (and not that it was cancelled).</summary>
+        /// <summary>Whether the time is spent (and not that it was cancelled).</summary>
         public bool IsSpent => m_timeout.IsCancellationRequested && !Outer.IsCancellationRequested;
 
         #endregion

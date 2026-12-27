@@ -36,6 +36,13 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             "claude-mythos-5-1", "claude-mythos-5-2"
         ];
 
+        // The models that read a message of the application inside the conversation as the application's.
+        private static readonly string[] HOST_MESSAGES =
+        [
+            "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-haiku-5-5",
+            "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2"
+        ];
+
         // The thinking the service would not take back is dropped, and the request answered without it.
         private static readonly JsonElement DROPPING =
             JsonDocument.Parse("""{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}}""").RootElement.Clone();
@@ -88,6 +95,16 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         internal static bool TakesForcedChoice(string model)
         {
             return !Matches(model, FREE_CHOICE);
+        }
+
+        /// <summary>
+        /// Whether a model takes the application's words as a message of their own inside the conversation.
+        /// </summary>
+        /// <param name="model">The model the request is sent to.</param>
+        /// <returns>True when it does; the words go beside the person's otherwise, saying whose they are.</returns>
+        internal static bool TakesHostMessages(string model)
+        {
+            return Matches(model, HOST_MESSAGES);
         }
 
         /// <summary>

@@ -44,7 +44,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         {
             return modelBase is IntelligenceMessage other && string.Equals(Id, other.Id, StringComparison.Ordinal) && Role == other.Role &&
                    string.Equals(Continuation, other.Continuation, StringComparison.Ordinal) &&
-                   string.Equals(ContinuationProvider, other.ContinuationProvider, StringComparison.Ordinal) && IsWithdrawn == other.IsWithdrawn &&
+                   string.Equals(ContinuationProvider, other.ContinuationProvider, StringComparison.Ordinal) && IsWithdrawn == other.IsWithdrawn && IsFromHost == other.IsFromHost &&
                    Parts.Count == other.Parts.Count && Parts.Zip(other.Parts).All(pair => pair.First.Is(pair.Second, tolerance));
         }
 
@@ -54,7 +54,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             return new IntelligenceMessage
             {
                 Id = Id, Role = Role, Parts = Parts.Select(part => (IntelligencePart)part.Clone()).ToList(),
-                Continuation = Continuation, ContinuationProvider = ContinuationProvider, IsWithdrawn = IsWithdrawn
+                Continuation = Continuation, ContinuationProvider = ContinuationProvider, IsWithdrawn = IsWithdrawn, IsFromHost = IsFromHost
             };
         }
 
@@ -91,6 +91,13 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// Whether the application took the message back: the model said it and still reads it, and a person is not shown it.
         /// </summary>
         public bool IsWithdrawn { get; set; }
+
+        /// <summary>
+        /// Whether a message in the person's place is the application's own, which no person said. Its words say so to the model
+        /// (a text part that is <see cref="IntelligenceTextPart.IsContext"/>), so a provider that knows nothing of it sends it
+        /// right; one whose service has a place for the application's words puts them there.
+        /// </summary>
+        public bool IsFromHost { get; set; }
 
         /// <summary>
         /// The tool calls of the message, in order.

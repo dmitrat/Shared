@@ -34,6 +34,43 @@ namespace OutWit.Shared.Intelligence.Agent.Interfaces
         IAsyncEnumerable<IntelligenceAgentEvent> RunTurnAsync(IntelligenceUserTurn turn, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Runs a turn the application begins, with no person's word in it: a long analysis is finished, go on.
+        /// </summary>
+        /// <param name="turn">What the application says.</param>
+        /// <param name="cancellationToken">Cancels the turn, as a person's.</param>
+        /// <returns>The turn's events, as of a person's turn.</returns>
+        /// <exception cref="ArgumentException">The turn says nothing.</exception>
+        /// <exception cref="InvalidOperationException">A turn is already running, or the session is closed.</exception>
+        IAsyncEnumerable<IntelligenceAgentEvent> RunTurnAsync(IntelligenceHostTurn turn, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException("this session runs a person's turns only");
+        }
+
+        /// <summary>
+        /// Adds the person's words to the turn that runs: the model is told of them with its next request, after the answers of
+        /// the tools it waits for, and answers them in the same turn, within its budget. What the model was not told of by the
+        /// turn's end comes back with its last event (<see cref="IntelligenceAgentEvent.Untold"/>).
+        /// </summary>
+        /// <param name="turn">What the person says.</param>
+        /// <returns>False when no turn runs, or the one that does asks the model no more: say it in the next turn.</returns>
+        /// <exception cref="ArgumentException">The turn says nothing: no text and no image.</exception>
+        bool TryAdd(IntelligenceUserTurn turn)
+        {
+            return false;
+        }
+
+        /// <summary>
+        /// Adds the application's words to the turn that runs, as a person's are added.
+        /// </summary>
+        /// <param name="turn">What the application says.</param>
+        /// <returns>False when no turn runs, or the one that does asks the model no more.</returns>
+        /// <exception cref="ArgumentException">The turn says nothing.</exception>
+        bool TryAdd(IntelligenceHostTurn turn)
+        {
+            return false;
+        }
+
+        /// <summary>
         /// Cancels the running turn, if one runs.
         /// </summary>
         void Cancel();

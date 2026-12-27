@@ -80,6 +80,22 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// The model's server loads the model before it can answer, which may take minutes; the turn's clock stands until the
         /// answer begins.
         /// </summary>
-        ModelLoading
+        ModelLoading,
+
+        /// <summary>
+        /// The model asks the person: the event carries the question, and the turn waits for the answer.
+        /// </summary>
+        QuestionAsked,
+
+        /// <summary>
+        /// The person answered, or gave no answer: then the event carries none.
+        /// </summary>
+        QuestionAnswered,
+
+        /// <summary>
+        /// Words said while the turn ran reach the model: the event carries them. The answer said before them, if one was,
+        /// stays; the model's next words answer these.
+        /// </summary>
+        WordsAdded
     }
 }

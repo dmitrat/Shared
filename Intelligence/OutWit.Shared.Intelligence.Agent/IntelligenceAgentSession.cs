@@ -42,6 +42,8 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private Task? m_turn;
 
+        private IntelligenceAgentQueue? m_queue;
+
         private bool m_isClosed;
 
         #endregion
@@ -62,29 +64,11 @@ namespace OutWit.Shared.Intelligence.Agent
 
         #region Tools
 
-        // A turn's source is let go when its turn ends, which may be just as someone cancels it: then there is nothing left
-        // to cancel.
-        private static void CancelQuietly(CancellationTokenSource? running)
+        // A turn, whoever begins it.
+        private async IAsyncEnumerable<IntelligenceAgentEvent> RunAsync(IntelligenceAgentWords words, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            try
-            {
-                running?.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-        }
-
-        #endregion
-
-        #region IIntelligenceAgentSession
-
-        /// <inheritdoc />
-        public async IAsyncEnumerable<IntelligenceAgentEvent> RunTurnAsync(IntelligenceUserTurn turn, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(turn);
-            if (string.IsNullOrWhiteSpace(turn.Text) && turn.Images.Count == 0)
-                throw new ArgumentException("a turn says something: text or an image", nameof(turn));
+            if (words.IsNothing)
+                throw new ArgumentException("a turn says something: text or an image");
 
             // The turn is started and made known in one step: a close that comes at any moment finds it and waits for it.
             CancellationTokenSource running;
@@ -100,11 +84,13 @@ namespace OutWit.Shared.Intelligence.Agent
 
                 running = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 var history = m_history.Clone();
-                var work = new IntelligenceAgentTurn(m_options, m_offer, m_dispatcher, m_operations, m_logger, Id, history, turn, events.Writer);
+                var queue = new IntelligenceAgentQueue();
+                var work = new IntelligenceAgentTurn(m_options, m_offer, m_dispatcher, m_operations, m_logger, Id, history, words, queue, events.Writer);
                 var token = running.Token;
                 task = Task.Run(() => work.RunAsync(token, cancellationToken), CancellationToken.None);
                 m_running = running;
                 m_turn = task;
+                m_queue = queue;
             }
 
             // Whatever becomes of the turn, its reader is let go.
@@ -139,11 +125,69 @@ namespace OutWit.Shared.Intelligence.Agent
 
                         m_running = null;
                         m_turn = null;
+                        m_queue = null;
                     }
 
                     running.Dispose();
                 }
             }
+        }
+
+        private bool TryAdd(IntelligenceAgentWords words)
+        {
+            if (words.IsNothing)
+                throw new ArgumentException("words added to a turn say something: text or an image");
+
+            IntelligenceAgentQueue? queue;
+            lock (m_lock)
+                queue = m_isClosed ? null : m_queue;
+
+            return queue?.TryAdd(words) ?? false;
+        }
+
+        // A turn's source is let go when its turn ends, which may be just as someone cancels it: then there is nothing left
+        // to cancel.
+        private static void CancelQuietly(CancellationTokenSource? running)
+        {
+            try
+            {
+                running?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        #endregion
+
+        #region IIntelligenceAgentSession
+
+        /// <inheritdoc />
+        public IAsyncEnumerable<IntelligenceAgentEvent> RunTurnAsync(IntelligenceUserTurn turn, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(turn);
+            return RunAsync(IntelligenceAgentWords.Of(turn), cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public IAsyncEnumerable<IntelligenceAgentEvent> RunTurnAsync(IntelligenceHostTurn turn, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(turn);
+            return RunAsync(IntelligenceAgentWords.Of(turn), cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public bool TryAdd(IntelligenceUserTurn turn)
+        {
+            ArgumentNullException.ThrowIfNull(turn);
+            return TryAdd(IntelligenceAgentWords.Of(turn));
+        }
+
+        /// <inheritdoc />
+        public bool TryAdd(IntelligenceHostTurn turn)
+        {
+            ArgumentNullException.ThrowIfNull(turn);
+            return TryAdd(IntelligenceAgentWords.Of(turn));
         }
 
         /// <inheritdoc />

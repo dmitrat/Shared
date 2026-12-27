@@ -17,7 +17,7 @@ namespace OutWit.Shared.Intelligence.Tools
     {
         #region Fields
 
-        private readonly Func<JsonElement, IProgress<IntelligenceToolStep>?, CancellationToken, Task<JsonElement>> m_function;
+        private readonly Func<IntelligenceToolInvocation, CancellationToken, Task<JsonElement>> m_function;
 
         #endregion
 
@@ -30,7 +30,7 @@ namespace OutWit.Shared.Intelligence.Tools
         public IntelligenceToolHandlerJson(Func<JsonElement, CancellationToken, Task<JsonElement>> function)
         {
             ArgumentNullException.ThrowIfNull(function);
-            m_function = (arguments, _, ct) => function(arguments, ct);
+            m_function = (invocation, ct) => function(invocation.Arguments, ct);
         }
 
         /// <summary>
@@ -39,7 +39,29 @@ namespace OutWit.Shared.Intelligence.Tools
         /// <param name="function">Takes the arguments and the progress (null when no one listens), returns the answer.</param>
         public IntelligenceToolHandlerJson(Func<JsonElement, IProgress<IntelligenceToolStep>?, CancellationToken, Task<JsonElement>> function)
         {
-            m_function = function ?? throw new ArgumentNullException(nameof(function));
+            ArgumentNullException.ThrowIfNull(function);
+            m_function = (invocation, ct) => function(invocation.Arguments, invocation.Progress, ct);
+        }
+
+        private IntelligenceToolHandlerJson(Func<IntelligenceToolInvocation, CancellationToken, Task<JsonElement>> function)
+        {
+            m_function = function;
+        }
+
+        #endregion
+
+        #region Functions
+
+        /// <summary>
+        /// The handler of a tool that needs the whole call: one that asks a person
+        /// (<see cref="IntelligenceToolInvocation.PersonIsAsked"/>), or acts for the call's session or principal.
+        /// </summary>
+        /// <param name="function">Takes the call, returns the answer.</param>
+        /// <returns>The handler.</returns>
+        public static IntelligenceToolHandlerJson OfCall(Func<IntelligenceToolInvocation, CancellationToken, Task<JsonElement>> function)
+        {
+            ArgumentNullException.ThrowIfNull(function);
+            return new IntelligenceToolHandlerJson(function);
         }
 
         #endregion
@@ -53,7 +75,7 @@ namespace OutWit.Shared.Intelligence.Tools
 
             try
             {
-                return IntelligenceToolResult.Succeeded(await m_function(invocation.Arguments, invocation.Progress, cancellationToken).ConfigureAwait(false));
+                return IntelligenceToolResult.Succeeded(await m_function(invocation, cancellationToken).ConfigureAwait(false));
             }
             catch (IntelligenceToolRefusedException refusal)
             {

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using OutWit.Shared.Intelligence.Clock;
 using OutWit.Shared.Intelligence.Tools.Exceptions;
 using OutWit.Shared.Intelligence.Tools.Interfaces;
 using OutWit.Shared.Intelligence.Tools.Model;
@@ -45,6 +46,9 @@ namespace OutWit.Shared.Intelligence.Tools
 
         /// <summary>The code of a fault of the host's registry or policy, before the tool ran.</summary>
         public const string DISPATCH_FAULT = "dispatch-fault";
+
+        /// <summary>The call took longer than its tool's <c>MaximumTime</c> and was stopped.</summary>
+        public const string TIME_SPENT = "time-spent";
 
         // The arguments of a call that sends none.
         private static readonly JsonElement NO_ARGUMENTS = JsonDocument.Parse("{}").RootElement.Clone();
@@ -144,10 +148,11 @@ namespace OutWit.Shared.Intelligence.Tools
             var name = tool.Name;
             IntelligenceToolResult result;
             var gate = invocation.Progress is { } progress ? new ProgressGate(progress) : null;
+            using var clock = new PausableClock(cancellationToken, tool.Definition.MaximumTime ?? TimeSpan.Zero);
+            using var person = new PersonTime(invocation.PersonTime, clock);
             try
             {
-                var gated = gate is null ? invocation : invocation.Reporting(gate);
-                result = await tool.Handler.InvokeAsync(gated, cancellationToken).ConfigureAwait(false)
+                result = await tool.Handler.InvokeAsync(invocation.Running(gate, person), clock.Token).ConfigureAwait(false)
                          ?? throw new InvalidOperationException($"the handler of '{name}' gave no result");
             }
             catch (IntelligenceToolRefusedException refusal)
@@ -157,6 +162,15 @@ namespace OutWit.Shared.Intelligence.Tools
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (OperationCanceledException) when (clock.IsSpent)
+            {
+                // A tool that only reads did nothing; of any other it is not known how far it came.
+                m_logger?.LogWarning("the tool {Tool} took longer than it may and was stopped (call {InvocationId})", name, invocation.InvocationId);
+                var isRead = tool.Definition.Effect == IntelligenceToolEffect.Read;
+                var words = $"the tool '{name}' took longer than its {tool.Definition.MaximumTime!.Value.TotalSeconds:0.#} seconds and was stopped";
+                return IntelligenceToolResult.Ended(isRead ? IntelligenceToolStatus.Failed : IntelligenceToolStatus.OutcomeUnknown,
+                    isRead ? words : words + ": what it did is not known", TIME_SPENT);
             }
             catch (Exception exception)
             {

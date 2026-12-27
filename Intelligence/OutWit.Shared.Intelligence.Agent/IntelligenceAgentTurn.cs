@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using OutWit.Shared.Intelligence.Agent.Interfaces;
 using OutWit.Shared.Intelligence.Agent.Model;
+using OutWit.Shared.Intelligence.Clock;
 using OutWit.Shared.Intelligence.Providers.Exceptions;
 using OutWit.Shared.Intelligence.Providers.Interfaces;
 using OutWit.Shared.Intelligence.Providers.Model;
@@ -32,6 +33,8 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private const string EMPTY_ARGUMENTS = "{}";
 
+        private const string FROM_HOST = "The application says this, not the person:\n";
+
         private const string NOT_TAKEN = "The application did not take this answer, and the person was not given it. Answer their question again. What was wrong: ";
 
         #endregion
@@ -47,7 +50,9 @@ namespace OutWit.Shared.Intelligence.Agent
         private readonly IntelligenceAgentHistory m_conversation;
         private readonly List<IntelligenceMessage> m_history;
         private readonly int m_before;
-        private readonly IntelligenceUserTurn m_turn;
+        private readonly IntelligenceAgentWords m_words;
+        private readonly IntelligenceAgentQueue m_queue;
+        private readonly List<IntelligenceAgentWords> m_added = [];
         private readonly IntelligenceAgentTurnEvents m_events;
         private readonly HashSet<string> m_unsound = new(StringComparer.Ordinal);
         private IntelligenceAgentCalls? m_calls;
@@ -60,10 +65,11 @@ namespace OutWit.Shared.Intelligence.Agent
         #region Constructors
 
         public IntelligenceAgentTurn(IntelligenceAgentSessionOptions options, IntelligenceAgentOffer offer, IIntelligenceToolDispatcher dispatcher,
-            IntelligenceAgentOperations operations, ILogger? logger, string sessionId, IntelligenceAgentHistory history, IntelligenceUserTurn turn,
-            ChannelWriter<IntelligenceAgentEvent> writer)
+            IntelligenceAgentOperations operations, ILogger? logger, string sessionId, IntelligenceAgentHistory history, IntelligenceAgentWords words,
+            IntelligenceAgentQueue queue, ChannelWriter<IntelligenceAgentEvent> writer)
         {
-            m_turn = turn;
+            m_words = words;
+            m_queue = queue;
             m_options = options;
             m_offer = offer;
             m_dispatcher = dispatcher;
@@ -88,14 +94,15 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <returns>The history the turn leaves; null when the model never answered, and the history stays as it was.</returns>
         public async Task<IntelligenceAgentHistory?> RunAsync(CancellationToken token, CancellationToken caller)
         {
-            IntelligenceAgentClock? clock = null;
+            PausableClock? clock = null;
             try
             {
                 IntelligenceAgentEnding ending;
                 try
                 {
-                    clock = new IntelligenceAgentClock(token, m_options.Budget.TurnTimeout);
-                    m_calls = new IntelligenceAgentCalls(m_options, m_offer, m_dispatcher, m_operations, m_sessionId, clock, m_events);
+                    clock = new PausableClock(token, m_options.Budget.TurnTimeout);
+                    var questions = m_options.Questions is { } broker ? new IntelligenceAgentQuestions(broker, m_sessionId, clock, m_events, m_logger) : null;
+                    m_calls = new IntelligenceAgentCalls(m_options, m_offer, m_dispatcher, m_operations, m_sessionId, clock, m_events, questions);
                     m_events.Tell(IntelligenceAgentEventKind.TurnStarted);
                     ending = await LoopAsync(new IntelligenceAgentModel(m_options, clock, m_events), m_calls, clock.Token).ConfigureAwait(false);
                 }
@@ -138,13 +145,14 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private async Task<IntelligenceAgentEnding> LoopAsync(IntelligenceAgentModel model, IntelligenceAgentCalls runner, CancellationToken token)
         {
-            m_history.Add(await UserMessageAsync(token).ConfigureAwait(false));
+            m_history.Add(await MessageAsync(m_words, token).ConfigureAwait(false));
             for (var round = 1; ; round++)
             {
                 if (round > m_options.Budget.MaximumModelRounds)
                     return new(IntelligenceTurnEnding.ModelRoundsSpent, $"the turn reached its limit of {m_options.Budget.MaximumModelRounds} model requests");
 
                 token.ThrowIfCancellationRequested();
+                await AddAsync(token).ConfigureAwait(false);
                 var request = Request();
                 m_events.Tell(IntelligenceAgentEventKind.ModelRequestStarted);
                 var response = await model.AskAsync(request, token).ConfigureAwait(false);
@@ -173,8 +181,14 @@ namespace OutWit.Shared.Intelligence.Agent
                     continue;
                 }
 
-                if (await ReviewAsync(runner, response, token).ConfigureAwait(false) is { } ending)
+                if (await ReviewAsync(runner, response, token).ConfigureAwait(false) is not { } ending)
+                    continue;
+
+                // What was said while the model answered is answered in this turn too, while its budget has a request left.
+                if (ending.Kind != IntelligenceAgentEventKind.TurnCompleted || round == m_options.Budget.MaximumModelRounds || m_queue.TryClose())
                     return ending;
+
+                m_isAskedAgain = false;
             }
         }
 
@@ -191,22 +205,26 @@ namespace OutWit.Shared.Intelligence.Agent
             };
         }
 
-        // The person's words, what is new of the application's state, said as data, and the person's images.
-        private async Task<IntelligenceMessage> UserMessageAsync(CancellationToken token)
+        // What was said since the last request goes into this one.
+        private async Task AddAsync(CancellationToken token)
         {
-            var parts = new List<IntelligencePart>();
-            if (!string.IsNullOrWhiteSpace(m_turn.Text))
-                parts.Add(new IntelligenceTextPart(m_turn.Text));
+            foreach (var words in m_queue.Take())
+            {
+                m_added.Add(words);
+                m_history.Add(await MessageAsync(words, token).ConfigureAwait(false));
+                m_events.Tell(IntelligenceAgentEventKind.WordsAdded, words.Text);
+            }
+        }
 
+        // The words of the person or of the application, what is new of its state, said as data, and the person's images.
+        private async Task<IntelligenceMessage> MessageAsync(IntelligenceAgentWords words, CancellationToken token)
+        {
             var (said, seen) = await m_conversation.State
                 .ReadAsync(m_options.Context, m_sessionId, m_options.Budget.MaximumContextCharacters, m_logger, token).ConfigureAwait(false);
-            if (said is not null)
-                parts.Add(said);
             if (seen > 0)
                 m_events.Tell(IntelligenceAgentEventKind.ContextCaptured, $"{seen} part(s) of the application's state");
 
-            parts.AddRange(m_turn.Images);
-            return new IntelligenceMessage { Role = IntelligenceRole.User, Parts = parts };
+            return words.Message(words.IsFromHost ? new IntelligenceTextPart(FROM_HOST) { IsContext = true } : null, said);
         }
 
         // The host's look at what the model gave: how the turn ends, or null when the model is asked again.
@@ -218,7 +236,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
             var record = new IntelligenceTurnRecord
             {
-                SessionId = m_sessionId, TurnId = m_events.TurnId, Question = m_turn.Text, Answer = response.Message.Text, Ending = ending.Ending,
+                SessionId = m_sessionId, TurnId = m_events.TurnId, Question = string.Join("\n\n", m_added.Prepend(m_words).Select(words => words.Text)), Answer = response.Message.Text, Ending = ending.Ending,
                 Calls = runner.Ended.Select(call => call.Clone()).ToList(), IsAskedAgain = m_isAskedAgain
             };
             IntelligenceAnswerVerdict verdict;
@@ -337,11 +355,12 @@ namespace OutWit.Shared.Intelligence.Agent
         {
             m_calls?.Finish();
             Close();
+            var untold = (m_isAnswered ? [] : m_added).Concat(m_queue.Close()).Select(words => words.Message()).ToList();
             m_events.Tell(new IntelligenceAgentEvent
             {
                 Kind = ending.Kind, Text = ending.Words, Usage = m_events.Usage, Ending = ending.Ending, TransportError = ending.TransportError,
                 RetryAfter = ending.RetryAfter, Capability = ending.Capability, IsContinuationDropped = m_isAnswered && m_isLetGo,
-                Messages = m_history.Skip(m_before).Select(message => message.Clone()).ToList()
+                Messages = m_history.Skip(m_before).Select(message => message.Clone()).ToList(), Untold = untold
             });
         }
 

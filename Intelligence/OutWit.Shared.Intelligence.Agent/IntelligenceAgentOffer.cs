@@ -31,11 +31,19 @@ namespace OutWit.Shared.Intelligence.Agent
         {
             m_registry = registry;
             m_options = options;
-            Tools = registry.Snapshot().Tools
+            var tools = registry.Snapshot().Tools
                 .Where(tool => options.Offers?.Invoke(tool) ?? true)
-                .OrderBy(tool => tool.Name, StringComparer.Ordinal)
                 .Select(tool => new IntelligenceToolDeclaration { Name = tool.Definition.Name, Description = tool.Definition.Description, InputSchema = tool.Definition.InputSchema })
-                .ToArray();
+                .ToList();
+            if (options.Questions is not null)
+            {
+                if (tools.Any(tool => IsQuestion(tool.Name)))
+                    throw new ArgumentException($"the session asks the person with its own tool '{IntelligenceQuestion.TOOL_NAME}', and the application offers one of that name", nameof(options));
+
+                tools.Add(IntelligenceAgentQuestions.Tool);
+            }
+
+            Tools = tools.OrderBy(tool => tool.Name, StringComparer.Ordinal).ToArray();
             m_names = Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
         }
 
@@ -53,10 +61,33 @@ namespace OutWit.Shared.Intelligence.Agent
             if (!m_names.Contains(name))
                 return $"there is no tool '{name}' among those offered";
 
+            if (IsQuestion(name))
+                return null;
+
             if (m_registry.Snapshot().Find(name) is not { } tool)
                 return $"the tool '{name}' is no longer here";
 
             return m_options.Offers?.Invoke(tool) ?? true ? null : $"the tool '{name}' cannot be used at the moment";
+        }
+
+        /// <summary>
+        /// Whether a call is the session's own question to the person, and not one for the host's dispatcher.
+        /// </summary>
+        /// <param name="name">The tool the model named.</param>
+        /// <returns>True when it is.</returns>
+        public bool IsQuestion(string name)
+        {
+            return m_options.Questions is not null && string.Equals(name, IntelligenceQuestion.TOOL_NAME, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// The limit a tool sets its calls, which is not the turn's.
+        /// </summary>
+        /// <param name="name">The tool.</param>
+        /// <returns>The limit; null when it sets none.</returns>
+        public TimeSpan? LimitOf(string name)
+        {
+            return m_registry.Snapshot().Find(name)?.Definition.MaximumTime;
         }
 
         #endregion

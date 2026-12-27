@@ -130,6 +130,47 @@ its place, or with none when the model answers once more. The answer taken back 
 it and its thinking rests on it, as a message with `IsWithdrawn`: its `Words` are empty. A review that throws fails the
 turn, and the answer nobody looked at is withdrawn too.
 
+## A question to the person (3.3.0)
+
+With a broker of questions the model is offered one more tool, `ask_person`, and the host shows what it asks: buttons, a
+list, a field.
+
+```csharp
+public async ValueTask<IntelligenceAnswer?> AskAsync(IntelligenceQuestion question, CancellationToken cancellationToken)
+{
+    var chosen = await chat.AskAsync(question.Text, question.Options, question.Kind, question.AllowsOwnWords, cancellationToken);
+    return chosen is null ? null : new IntelligenceAnswer { OptionIds = chosen.Ids, Words = chosen.Words };
+}
+```
+
+- `Kind`: `One` of the options, `Many` of them, or `Action`: the person is asked to do something and says when it is done.
+- The turn's clock stands while they answer; a cancelled turn takes the question off. `QuestionAsked` and
+  `QuestionAnswered` tell it in the turn's events, and the call ends as any other in `ToolCompleted`.
+- **An answer is a choice, not an approval.** The policy decides on every call as before, and one that needs approval goes
+  to `IIntelligenceApprovalBroker`, whatever the person answered here.
+- The question's words are the model's, which reads the application's data too: shown as text, never followed.
+- Null is no answer (`NOT_ANSWERED`), and the model goes on without one. A broker that throws, or answers what the question
+  does not allow, costs the call and not the turn (`NOT_ASKED`).
+- The tool is the session's own: the registry, the policy and the dispatcher do not see it, and an application that offers
+  a tool of that name cannot open a session with a broker of questions.
+
+A tool of the application that asks a person itself says so with `invocation.PersonIsAsked()` (the Tools package): their
+time is not the turn's either.
+
+## Long tools, and turns no person began (3.3.0)
+
+- **A tool with a `MaximumTime`** spends that and not the turn's time, so an analysis of minutes fits a turn of two. One
+  stopped at its limit is told to the model, and the turn goes on. One that does not heed the cancellation holds the turn
+  no longer than what is left of the turn's own budget.
+- **`RunTurnAsync(new IntelligenceHostTurn("The analysis is finished: 3 events. Go on."))`** is a turn the application
+  begins. The model reads whose words they are, and the history keeps it (`IntelligenceMessage.IsFromHost`): a host shows
+  them as its own, or not at all. Claude is told them as the application's message, which weighs as much as the
+  instructions do, so they are the host's own words only: text out of a file or a page goes in as state or a tool's answer.
+- **`TryAdd`** says something while a turn runs, the person's words or the application's. The model is told with its next
+  request, after the answers of the tools it waits for, and answers in the same turn, within its budget (`WordsAdded`). A
+  turn does not end while something waits, unless its budget does. False: no turn runs, or it asks the model no more, and
+  the words go into the next. What was taken and not told comes back in the last event's `Untold`.
+
 ## Namespaces (3.0.0)
 
 As in OutWit.Common: `OutWit.Shared.Intelligence.Agent` holds the runtime; `.Interfaces` the session, the runtime, the
@@ -138,8 +179,9 @@ approval request.
 
 ## 3.3.0
 
-A conversation can be kept and opened again, a turn says why it ended in a code, and a host can look at an answer before
-the turn ends with it, as above. Nothing a host wrote for 3.2 has to change.
+A conversation can be kept and opened again, a turn says why it ended in a code, a host can look at an answer before the
+turn ends with it, the model can ask the person, a tool may take long, the application may begin a turn, and words may be
+said while one runs, as above. Nothing a host wrote for 3.2 has to change.
 
 ## 3.2.0
 

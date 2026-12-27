@@ -26,7 +26,8 @@ namespace OutWit.Shared.Intelligence.Agent.Model
                    Usage.Check(other.Usage) && Share == other.Share && IsApproved == other.IsApproved && Ending == other.Ending &&
                    TransportError == other.TransportError && RetryAfter == other.RetryAfter && Capability == other.Capability &&
                    IsContinuationDropped == other.IsContinuationDropped && Messages.Count == other.Messages.Count &&
-                   Messages.Zip(other.Messages).All(pair => pair.First.Is(pair.Second, tolerance));
+                   Messages.Zip(other.Messages).All(pair => pair.First.Is(pair.Second, tolerance)) && Question.Check(other.Question) && Answer.Check(other.Answer) &&
+                   Untold.Count == other.Untold.Count && Untold.Zip(other.Untold).All(pair => pair.First.Is(pair.Second, tolerance));
         }
 
         /// <inheritdoc />
@@ -37,7 +38,8 @@ namespace OutWit.Shared.Intelligence.Agent.Model
                 SessionId = SessionId, TurnId = TurnId, Sequence = Sequence, Kind = Kind, Text = Text, ToolName = ToolName, CallId = CallId,
                 Result = Result?.Clone(), Usage = Usage?.Clone(), Share = Share, IsApproved = IsApproved,
                 Ending = Ending, TransportError = TransportError, RetryAfter = RetryAfter, Capability = Capability,
-                IsContinuationDropped = IsContinuationDropped, Messages = Messages.Select(message => message.Clone()).ToList()
+                IsContinuationDropped = IsContinuationDropped, Messages = Messages.Select(message => message.Clone()).ToList(),
+                Question = Question?.Clone(), Answer = Answer?.Clone(), Untold = Untold.Select(message => message.Clone()).ToList()
             };
         }
 
@@ -78,6 +80,12 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// <summary>The person's decision, at ApprovalResolved.</summary>
         public bool? IsApproved { get; set; }
 
+        /// <summary>The model's question to the person, at QuestionAsked.</summary>
+        public IntelligenceQuestion? Question { get; set; }
+
+        /// <summary>The person's answer, at QuestionAnswered; null when they gave none.</summary>
+        public IntelligenceAnswer? Answer { get; set; }
+
         /// <summary>
         /// Why the turn ended, at its end. An answer the host's words took the place of keeps the model's own ending, and the
         /// turn is completed all the same.
@@ -98,6 +106,12 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// (<c>IntelligenceMessageJson</c>). Empty for a turn the model never answered, which leaves the history as it was.
         /// </summary>
         public IReadOnlyList<IntelligenceMessage> Messages { get; set; } = [];
+
+        /// <summary>
+        /// What was added while the turn ran and is not in the history, at the turn's end, in order: the turn ended before the
+        /// model was told of it, or the model answered nothing. A host says it in the next turn, or shows that it was not said.
+        /// </summary>
+        public IReadOnlyList<IntelligenceMessage> Untold { get; set; } = [];
 
         /// <summary>
         /// Whether the service would not take back the reasoning the earlier messages carried for it, at the turn's end: a

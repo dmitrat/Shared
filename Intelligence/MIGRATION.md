@@ -13,6 +13,12 @@ Everything is added; nothing needs to be rewritten. What a host may notice:
   `IntelligenceAgentEventKind.AnswerReplaced` and `.ModelLoading`, and `IntelligenceCapabilitySource.EndpointReported` are
   new members of enumerations a host may switch over. The first is an answer that filled the model's context, `Incomplete`
   before; `AnswerReplaced` comes only with a review, `ModelLoading` only from a server that loads its models itself.
+- `IntelligenceToolDefinition.MaximumTime`, `IntelligenceToolInvocation.PersonTime` and `.PersonIsAsked()`,
+  `IntelligenceMessage.IsFromHost`, the session's `RunTurnAsync(IntelligenceHostTurn)` and `TryAdd`, and
+  `IntelligenceAgentSessionOptions.Questions` are new; nothing changes for a host that sets none of them. New event kinds
+  come only with them: `QuestionAsked`, `QuestionAnswered`, `WordsAdded`.
+- `RunTurnAsync(new("..."))` no longer says which turn it means: name `IntelligenceUserTurn`.
+- A null turn is refused by `RunTurnAsync` itself, not by the first event asked of it.
 - **Ollama has a provider of its own**, `OutWit.Shared.Intelligence.Provider.Ollama` (key `ollama`). A connection to it
   through the OpenAI-compatible provider goes on working; for a conversation with tools move it: the same address (`/v1` at
   its end is passed over), and `ContextTokens` set.
@@ -114,6 +120,7 @@ Every public type and where it lives in 3.x:
 | `IntelligenceToolCollisionException` | `OutWit.Shared.Intelligence.Tools.Exceptions` |
 | `IntelligenceToolRefusedException` | `OutWit.Shared.Intelligence.Tools.Exceptions` |
 | `IntelligenceToolSchemaException` | `OutWit.Shared.Intelligence.Tools.Exceptions` |
+| `IIntelligencePersonTime` | `OutWit.Shared.Intelligence.Tools.Interfaces` |
 | `IIntelligenceToolDispatcher` | `OutWit.Shared.Intelligence.Tools.Interfaces` |
 | `IIntelligenceToolHandler` | `OutWit.Shared.Intelligence.Tools.Interfaces` |
 | `IIntelligenceToolPolicy` | `OutWit.Shared.Intelligence.Tools.Interfaces` |
@@ -150,14 +157,20 @@ Every public type and where it lives in 3.x:
 | `IIntelligenceAnswerReview` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IIntelligenceApprovalBroker` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IIntelligenceContextProvider` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
+| `IIntelligenceQuestionBroker` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IntelligenceAgentBudget` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentEvent` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentEventKind` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentSessionOptions` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceAnswer` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAnswerVerdict` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAnswerVerdictKind` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceApprovalRequest` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceContextSnapshot` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceHostTurn` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceQuestion` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceQuestionKind` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceQuestionOption` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceTurnCall` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceTurnEnding` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceTurnRecord` | `OutWit.Shared.Intelligence.Agent.Model` |

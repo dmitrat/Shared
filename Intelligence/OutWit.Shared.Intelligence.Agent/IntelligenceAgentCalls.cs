@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using OutWit.Shared.Intelligence.Agent.Model;
+using OutWit.Shared.Intelligence.Clock;
 using OutWit.Shared.Intelligence.Providers.Model;
 using OutWit.Shared.Intelligence.Tools.Interfaces;
 using OutWit.Shared.Intelligence.Tools.Model;
@@ -17,7 +18,8 @@ namespace OutWit.Shared.Intelligence.Agent
     /// <summary>
     /// The tool calls of a turn, run one after another through the host's dispatcher: only a tool the model was offered,
     /// each within the turn's budget of calls, none run again past the budget of repeats, a call that needs approval run
-    /// only once the host's broker brings a person's approval (their time stops the turn's clock), and every call
+    /// only once the host's broker brings a person's approval (their time stops the turn's clock), a question to the person put
+    /// through the host's broker for those, and every call
     /// answered, run or not, so the model and the history know what happened. The answers of a round are kept as they
     /// come: a round cut short says what ran, what was cut while it ran, and what never started, and every call proposed in
     /// the events ends in one there too. A call the turn stopped waiting for goes on until its tool returns, and the next
@@ -40,8 +42,9 @@ namespace OutWit.Shared.Intelligence.Agent
         private readonly IIntelligenceToolDispatcher m_dispatcher;
         private readonly IntelligenceAgentOperations m_operations;
         private readonly string m_sessionId;
-        private readonly IntelligenceAgentClock m_clock;
+        private readonly PausableClock m_clock;
         private readonly IntelligenceAgentTurnEvents m_events;
+        private readonly IntelligenceAgentQuestions? m_questions;
         private readonly Dictionary<string, int> m_seen = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IntelligenceToolResultPart> m_answers = new(StringComparer.Ordinal);
         private readonly List<IntelligenceToolCallPart> m_open = [];
@@ -54,7 +57,7 @@ namespace OutWit.Shared.Intelligence.Agent
         #region Constructors
 
         public IntelligenceAgentCalls(IntelligenceAgentSessionOptions options, IntelligenceAgentOffer offer, IIntelligenceToolDispatcher dispatcher, IntelligenceAgentOperations operations,
-            string sessionId, IntelligenceAgentClock clock, IntelligenceAgentTurnEvents events)
+            string sessionId, PausableClock clock, IntelligenceAgentTurnEvents events, IntelligenceAgentQuestions? questions)
         {
             m_options = options;
             m_offer = offer;
@@ -63,6 +66,7 @@ namespace OutWit.Shared.Intelligence.Agent
             m_sessionId = sessionId;
             m_clock = clock;
             m_events = events;
+            m_questions = questions;
         }
 
         #endregion
@@ -119,7 +123,9 @@ namespace OutWit.Shared.Intelligence.Agent
                     }
 
                     m_run++;
-                    var result = await RunAsync(call, arguments.RootElement, token).ConfigureAwait(false);
+                    var result = m_questions is not null && m_offer.IsQuestion(call.Name)
+                        ? await m_questions.AskAsync(call, arguments.RootElement).ConfigureAwait(false)
+                        : await RunAsync(call, arguments.RootElement, token).ConfigureAwait(false);
                     Completed(call, result, Answer(call, result));
                 }
             }
@@ -172,7 +178,7 @@ namespace OutWit.Shared.Intelligence.Agent
                 Kind = IntelligenceAgentEventKind.ToolProgress, Text = step.Words, ToolName = call.Name, CallId = call.CallId, Share = step.Share
             }));
             m_events.Tell(IntelligenceAgentEventKind.ToolStarted, call);
-            var result = await DispatchAsync(call, Invocation(call, arguments, progress, null), token).ConfigureAwait(false);
+            var result = await DispatchAsync(call, arguments, progress, null, token).ConfigureAwait(false);
             if (result.Status != IntelligenceToolStatus.ApprovalRequired || m_options.Approvals is null)
                 return result;
 
@@ -199,13 +205,20 @@ namespace OutWit.Shared.Intelligence.Agent
 
             // The policy decides again, now with the approval: it may still refuse.
             token.ThrowIfCancellationRequested();
-            return await DispatchAsync(call, Invocation(call, arguments, progress, approval), token).ConfigureAwait(false);
+            return await DispatchAsync(call, arguments, progress, approval, token).ConfigureAwait(false);
         }
 
         // While the dispatcher has the call, its effect is not known if the turn ends; the call is followed until it returns,
-        // even after the turn stopped waiting for it.
-        private async Task<IntelligenceToolResult> DispatchAsync(IntelligenceToolCallPart call, IntelligenceToolInvocation invocation, CancellationToken token)
+        // even after the turn stopped waiting for it. A tool with a limit of its own spends that, not the turn's time.
+        private async Task<IntelligenceToolResult> DispatchAsync(IntelligenceToolCallPart call, JsonElement arguments, IProgress<IntelligenceToolStep> progress,
+            IntelligenceToolApproval? approval, CancellationToken token)
         {
+            using var time = new IntelligenceAgentCallTime(m_clock, m_offer.LimitOf(call.Name));
+            var invocation = new IntelligenceToolInvocation(call.Name, arguments)
+            {
+                CallId = call.CallId, Origin = m_options.Origin, SessionId = m_sessionId, Principal = m_options.Principal, Progress = progress, Approval = approval,
+                PersonTime = time.Person
+            };
             m_running = call.CallId;
             var dispatched = m_operations.Track(m_dispatcher.InvokeAsync(invocation, token).AsTask());
             var result = await dispatched.WaitAsync(token).ConfigureAwait(false);
@@ -222,14 +235,6 @@ namespace OutWit.Shared.Intelligence.Agent
                 Kind = IntelligenceAgentEventKind.ToolCompleted, Text = result.Message, ToolName = call.Name, CallId = call.CallId, Result = result
             });
             m_answers[call.CallId] = answer;
-        }
-
-        private IntelligenceToolInvocation Invocation(IntelligenceToolCallPart call, JsonElement arguments, IProgress<IntelligenceToolStep> progress, IntelligenceToolApproval? approval)
-        {
-            return new IntelligenceToolInvocation(call.Name, arguments)
-            {
-                CallId = call.CallId, Origin = m_options.Origin, SessionId = m_sessionId, Principal = m_options.Principal, Progress = progress, Approval = approval
-            };
         }
 
         // A call not run is answered and ended in the events too, so nothing waits on it; the model reads it as it reads

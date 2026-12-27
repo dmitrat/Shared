@@ -125,9 +125,11 @@ jobs:
             OutWit.Shared.Intelligence.Tools:
               - 'Intelligence/OutWit.Shared.Intelligence.Tools/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Tools.Tests/**'
+              - 'Intelligence/Clock/**'
             OutWit.Shared.Intelligence.Agent:
               - 'Intelligence/OutWit.Shared.Intelligence.Agent/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Agent.Tests/**'
+              - 'Intelligence/Clock/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Providers/**'
               - 'Intelligence/OutWit.Shared.Intelligence.Tools/**'
 

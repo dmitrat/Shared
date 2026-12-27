@@ -41,7 +41,7 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// <summary>The turn.</summary>
         public string TurnId { get; init; } = string.Empty;
 
-        /// <summary>The person's words.</summary>
+        /// <summary>The words the turn answers: the person's or the application's, and those added while it ran, in order.</summary>
         public string Question { get; init; } = string.Empty;
 
         /// <summary>The model's answer; what there is of it when the model did not finish it.</summary>

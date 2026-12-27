@@ -24,6 +24,9 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<Compile Include="..\Clock\*.cs" LinkBase="Clock" />
+	</ItemGroup>
+	<ItemGroup>
 		<InternalsVisibleTo Include="OutWit.Shared.Intelligence.Agent.Tests" />
 	</ItemGroup>
 
