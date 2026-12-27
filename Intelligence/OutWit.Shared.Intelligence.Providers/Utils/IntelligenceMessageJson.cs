@@ -56,6 +56,8 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
 
         private const string MEDIA_TYPE = "mediaType";
 
+        private const string DESCRIPTION = "description";
+
         private const string DATA = "data";
 
         private const string KEY = "key";
@@ -208,6 +210,8 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
                         writer.WriteBase64String(DATA, image.Data);
                     else
                         writer.WriteString(KEY, attachments.Keep(image.MediaType, image.Data));
+                    if (image.Description is not null)
+                        writer.WriteString(DESCRIPTION, image.Description);
                     break;
 
                 case IntelligenceToolCallPart call:
@@ -270,9 +274,11 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
 
                 case IMAGE when String(part, MEDIA_TYPE) is { } mediaType:
                     if (part.TryGetProperty(DATA, out var data) && data.ValueKind == JsonValueKind.String && data.TryGetBytesFromBase64(out var bytes))
-                        return new IntelligenceImagePart(mediaType, bytes);
+                        return new IntelligenceImagePart(mediaType, bytes) { Description = String(part, DESCRIPTION) };
 
-                    return String(part, KEY) is { } key && attachments?.Find(key) is { } kept ? new IntelligenceImagePart(mediaType, kept) : null;
+                    return String(part, KEY) is { } key && attachments?.Find(key) is { } kept
+                        ? new IntelligenceImagePart(mediaType, kept) { Description = String(part, DESCRIPTION) }
+                        : null;
 
                 case TOOL_CALL when String(part, CALL_ID) is { } callId && String(part, NAME) is { } name && String(part, ARGUMENTS) is { } arguments:
                     return new IntelligenceToolCallPart(callId, name, arguments);

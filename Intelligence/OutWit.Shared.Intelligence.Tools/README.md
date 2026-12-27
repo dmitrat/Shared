@@ -10,7 +10,7 @@ validation, the same policy and the same kinds of answer.
 | Type | What |
 |---|---|
 | `IntelligenceToolDefinition` | what a tool is: its owner, name (1-64 of letters, digits, `_`, `-`), version, title, description, the canonical JSON schema of its arguments (and of its answer, when declared), and what a call does: `Effect`, `DataClass`, `Affinity`, `Replay` |
-| `IIntelligenceToolHandler` | what runs it; `IntelligenceToolHandlerJson` for the common shape, a function from the arguments to a JSON answer |
+| `IIntelligenceToolHandler` | what runs it; `IntelligenceToolHandlerJson` for the common shape, a function from the arguments to a JSON answer; `IntelligenceToolHandlerResult` (3.3.0) for an answer of several parts |
 | `IntelligenceToolContribution` | a definition and its handler, as an owner registers them |
 | `IIntelligenceToolRegistry` / `IntelligenceToolRegistry` | the tools, in the order they came, one to a name: a second tool of a name is refused (`IntelligenceToolCollisionException`) and never stands in for the first; `Register` returns a lease that retires the tool; `Snapshot` gives a catalog that never changes, with a revision (an entry keeps its own copy of the definition and gives out copies) |
 | `IntelligenceToolSchema` | the gate: a call's arguments held to the schema before anything runs, refused in words that say which argument and why |
@@ -23,7 +23,7 @@ validation, the same policy and the same kinds of answer.
 ## Namespaces (3.0.0)
 
 As in OutWit.Common: `OutWit.Shared.Intelligence.Tools` holds the implementations (`IntelligenceToolRegistry`,
-`IntelligenceToolDispatcher`, `IntelligenceToolHandlerJson`, `IntelligenceToolPolicyAllowAll`); `.Interfaces` the
+`IntelligenceToolDispatcher`, `IntelligenceToolHandlerJson`, `IntelligenceToolHandlerResult`, `IntelligenceToolPolicyAllowAll`); `.Interfaces` the
 contracts; `.Model` the data and its enumerations (definitions, calls, results, decisions, catalogs); `.Exceptions` the
 refusal, collision and schema failures; `.Schema` the schema gate; `.Utils` the tool name rule.
 
@@ -108,6 +108,24 @@ IntelligenceToolHandlerJson.OfCall(async (call, ct) =>
 
   Who measures the call is told through `IntelligenceToolInvocation.PersonTime`: an agent sets it; a host that calls tools
   for others may.
+
+## An answer with an image (3.3.0)
+
+A tool may answer with several parts, in the order they are to be read: measurements as JSON, words, a picture.
+
+```csharp
+new IntelligenceToolHandlerResult(async (call, ct) => IntelligenceToolResult.Succeeded(
+[
+    new IntelligenceToolJsonPart(measurements),
+    new IntelligenceToolImagePart(png, "image/png", "Sales by month, 2026, in thousands")
+]))
+```
+
+- The description is required: it is what a model that does not see reads in the image's place, and what a log says of it.
+  It tells what is shown, not what to make of it.
+- A tool that declares its answer (`OutputSchema`) gives its one JSON value, and may put images beside it.
+- The size is chosen before the image is made. A conversation keeps it as it is, since a history is only added to, and
+  every later request pays for it: Claude counts about ⌈width/28⌉ × ⌈height/28⌉ tokens.
 
 ## What it does not do
 

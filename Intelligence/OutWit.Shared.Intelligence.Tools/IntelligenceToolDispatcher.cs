@@ -212,8 +212,9 @@ namespace OutWit.Shared.Intelligence.Tools
             if (json.Count == 0)
                 return "the answer is not JSON";
 
-            if (json.Count > 1 || result.Parts.Count > 1)
-                return $"the answer has {result.Parts.Count} parts; the tool declares one JSON value";
+            // An image beside the value is no other answer than the one declared: it shows what the value says.
+            if (json.Count > 1 || result.Parts.Any(part => part is not (IntelligenceToolJsonPart or IntelligenceToolImagePart)))
+                return $"the answer has {result.Parts.Count} parts; the tool declares one JSON value, with images beside it at most";
 
             return output.WhyNotAnswer(json[0].Value);
         }

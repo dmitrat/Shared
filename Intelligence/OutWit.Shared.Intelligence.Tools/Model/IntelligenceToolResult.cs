@@ -36,6 +36,17 @@ namespace OutWit.Shared.Intelligence.Tools.Model
         }
 
         /// <summary>
+        /// A call that succeeded with an answer of several parts: measurements, words, an image.
+        /// </summary>
+        /// <param name="parts">The parts, in the order they are to be read.</param>
+        /// <returns>The result.</returns>
+        public static IntelligenceToolResult Succeeded(IReadOnlyList<IntelligenceToolPart> parts)
+        {
+            ArgumentNullException.ThrowIfNull(parts);
+            return new IntelligenceToolResult { Status = IntelligenceToolStatus.Succeeded, Parts = parts.ToList() };
+        }
+
+        /// <summary>
         /// A call that did not succeed.
         /// </summary>
         /// <param name="status">How it ended; not <see cref="IntelligenceToolStatus.Succeeded"/>.</param>

@@ -192,7 +192,7 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
                     Role = IntelligenceRole.Assistant, Parts = [new IntelligenceToolCallPart("c1", "measure", """{ "lead": 2 }""")],
                     Continuation = """[{"at":0,"block":{"type":"thinking","thinking":"","signature":"Ab+/=\u0416 <é>"}}]""", ContinuationProvider = "anthropic"
                 },
-                IntelligenceMessage.Tools(new IntelligenceToolResultPart("c1", [new IntelligenceTextPart("QT 402"), new IntelligenceImagePart("image/png", [4, 5])], isError: true)),
+                IntelligenceMessage.Tools(new IntelligenceToolResultPart("c1", [new IntelligenceTextPart("QT 402"), new IntelligenceImagePart("image/png", [4, 5]) { Description = "Sales by month" }], isError: true)),
                 new IntelligenceMessage { Role = IntelligenceRole.Assistant, Parts = [new IntelligenceTextPart("Yes.")], IsWithdrawn = true }
             ];
         }

@@ -83,6 +83,9 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
         if (text.Length > 0)
         {
             yield return assembler.Text(text[..(text.Length / 2)])!;
+            if (BreaksAfterText is { } broken)
+                throw broken;
+
             yield return assembler.Text(text[(text.Length / 2)..])!;
         }
 
@@ -101,11 +104,13 @@ internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
 
     public Exception? Failure { get; set; }
 
+    public Exception? BreaksAfterText { get; set; }
+
     public TimeSpan? Delay { get; set; }
 
     public TimeSpan? Loads { get; set; }
 
-    public IntelligenceCapabilities Capabilities { get; init; } = IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));
+    public IntelligenceCapabilities Capabilities { get; set; } = IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));
 
     public string ProviderKey => "scripted";
 

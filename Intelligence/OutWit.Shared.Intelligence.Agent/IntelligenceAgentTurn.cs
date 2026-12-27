@@ -153,9 +153,8 @@ namespace OutWit.Shared.Intelligence.Agent
 
                 token.ThrowIfCancellationRequested();
                 await AddAsync(token).ConfigureAwait(false);
-                var request = Request();
                 m_events.Tell(IntelligenceAgentEventKind.ModelRequestStarted);
-                var response = await model.AskAsync(request, token).ConfigureAwait(false);
+                var response = await model.AskAsync(m_conversation, Request, token).ConfigureAwait(false);
                 m_events.Spent(response.Usage);
                 if (response.IsContinuationDropped)
                     LetGo();
@@ -192,13 +191,13 @@ namespace OutWit.Shared.Intelligence.Agent
             }
         }
 
-        private IntelligenceConversationRequest Request()
+        private IntelligenceConversationRequest Request(IntelligenceCapabilities capabilities)
         {
             var instructions = string.IsNullOrWhiteSpace(m_options.Instructions) ? DATA_RULE : m_options.Instructions.TrimEnd() + "\n\n" + DATA_RULE;
 
             return new IntelligenceConversationRequest
             {
-                Label = m_options.Label, Instructions = instructions, Messages = m_conversation.Told(), Tools = m_offer.Tools,
+                Label = m_options.Label, Instructions = instructions, Messages = m_conversation.Told(capabilities), Tools = m_offer.Tools,
                 ToolChoice = m_offer.Tools.Count == 0 ? IntelligenceToolChoice.NONE : IntelligenceToolChoice.AUTO,
                 MaximumOutputTokens = m_options.Budget.MaximumOutputTokens, ModelId = m_options.ModelId, Reasoning = m_options.Reasoning,
                 CorrelationId = m_events.TurnId

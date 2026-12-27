@@ -158,7 +158,7 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         public void TheConversationsDataComparesByValueAndCopiesDeepTest()
         {
             var request = Turn(IntelligenceMessage.User("Hi"), Calling("c1"), Answers("c1"),
-                new IntelligenceMessage { Role = IntelligenceRole.User, Parts = [new IntelligenceImagePart("image/png", [1, 2])] });
+                new IntelligenceMessage { Role = IntelligenceRole.User, Parts = [new IntelligenceImagePart("image/png", [1, 2]) { Description = "A page" }] });
             var copy = request.Clone();
 
             Assert.Multiple(() =>
@@ -167,6 +167,7 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
                 Assert.That(copy.Messages[0], Is.Not.SameAs(request.Messages[0]));
                 ((IntelligenceImagePart)copy.Messages[3].Parts[0]).Data[0] = 9;
                 Assert.That(((IntelligenceImagePart)request.Messages[3].Parts[0]).Data[0], Is.EqualTo(1), "an image's bytes are its own");
+                Assert.That(((IntelligenceImagePart)copy.Messages[3].Parts[0]).Description, Is.EqualTo("A page"));
                 Assert.That(copy.Is(request), Is.False);
             });
         }

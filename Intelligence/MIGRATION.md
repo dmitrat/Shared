@@ -17,6 +17,9 @@ Everything is added; nothing needs to be rewritten. What a host may notice:
   `IntelligenceMessage.IsFromHost`, the session's `RunTurnAsync(IntelligenceHostTurn)` and `TryAdd`, and
   `IntelligenceAgentSessionOptions.Questions` are new; nothing changes for a host that sets none of them. New event kinds
   come only with them: `QuestionAsked`, `QuestionAnswered`, `WordsAdded`.
+- **An image in a tool's answer reaches the model.** Before, the agent sent an empty text in its place, and a conversation
+  taken over with one said to OpenAI's models only that it was not shown. `IntelligenceToolImagePart`,
+  `IntelligenceToolHandlerResult`, `IntelligenceImagePart.Description` and four limits of the budget are new.
 - `RunTurnAsync(new("..."))` no longer says which turn it means: name `IntelligenceUserTurn`.
 - A null turn is refused by `RunTurnAsync` itself, not by the first event asked of it.
 - **Ollama has a provider of its own**, `OutWit.Shared.Intelligence.Provider.Ollama` (key `ollama`). A connection to it
@@ -25,8 +28,8 @@ Everything is added; nothing needs to be rewritten. What a host may notice:
 - **The text of `IntelligenceMessageJson` is a promise.** What a version writes, every later one reads; its tests hold a
   text of the first format that never changes.
 
-`OutWit.Shared.Intelligence.Provider.OpenAI` goes from 3.1 to 3.3: it had no 3.2. `OutWit.Shared.Intelligence.Tools` stays
-at 3.1. The packages work together in any mix that resolves to `Providers` 3.3.
+`OutWit.Shared.Intelligence.Provider.OpenAI` and `OutWit.Shared.Intelligence.Tools` go from 3.1 to 3.3: they had no 3.2. The
+packages work together in any mix that resolves to `Providers` 3.3; the agent needs `Tools` 3.3.
 
 ## From 3.1 to 3.2: the history is only added to
 
@@ -115,6 +118,7 @@ Every public type and where it lives in 3.x:
 |---|---|
 | `IntelligenceToolDispatcher` | `OutWit.Shared.Intelligence.Tools` |
 | `IntelligenceToolHandlerJson` | `OutWit.Shared.Intelligence.Tools` |
+| `IntelligenceToolHandlerResult` | `OutWit.Shared.Intelligence.Tools` |
 | `IntelligenceToolPolicyAllowAll` | `OutWit.Shared.Intelligence.Tools` |
 | `IntelligenceToolRegistry` | `OutWit.Shared.Intelligence.Tools` |
 | `IntelligenceToolCollisionException` | `OutWit.Shared.Intelligence.Tools.Exceptions` |
@@ -135,6 +139,7 @@ Every public type and where it lives in 3.x:
 | `IntelligenceToolDecisionKind` | `OutWit.Shared.Intelligence.Tools.Model` |
 | `IntelligenceToolDefinition` | `OutWit.Shared.Intelligence.Tools.Model` |
 | `IntelligenceToolEffect` | `OutWit.Shared.Intelligence.Tools.Model` |
+| `IntelligenceToolImagePart` | `OutWit.Shared.Intelligence.Tools.Model` |
 | `IntelligenceToolInvocation` | `OutWit.Shared.Intelligence.Tools.Model` |
 | `IntelligenceToolJsonPart` | `OutWit.Shared.Intelligence.Tools.Model` |
 | `IntelligenceToolPart` | `OutWit.Shared.Intelligence.Tools.Model` |

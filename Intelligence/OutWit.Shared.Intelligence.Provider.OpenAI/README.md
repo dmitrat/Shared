@@ -51,7 +51,8 @@ prompt longer than it is cut by the server, not refused.
 The provider is also an `IIntelligenceStreamingProvider` over Chat Completions: a person's text and images, the model's
 tool calls, each tool's answer as a `tool` message (a failed one marked `[error] `: the protocol has no flag), the tools
 as functions. A stream is asked again only before its answer began. OpenAI's own service is known to call tools; a
-compatible server's capabilities are unknown until the host states them. Images in a tool's answer are refused. A call
+compatible server's capabilities are unknown until the host states them. Images in a tool's answer are refused: the protocol has no
+place for them, and the agent sends them in a message right after the answers. A call
 a server sends without an id gets one of its own, unique in the conversation. An error said inside a stream fails it
 with its category (`rate_limit` as `Throttled`, `server_error` as `Unavailable`, any other as `Rejected`); a stream
 line longer than 4 MB is refused while it is read, and a body that breaks off after its headers is `Network`.

@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using OutWit.Shared.Intelligence.Agent.Model;
@@ -14,6 +16,12 @@ namespace OutWit.Shared.Intelligence.Agent
     /// </summary>
     internal sealed class IntelligenceAgentModel
     {
+        #region Constants
+
+        private static readonly IntelligenceCapabilities BLIND = IntelligenceCapabilities.Known((IntelligenceCapability.VisionInput, IntelligenceCapabilityState.Unsupported));
+
+        #endregion
+
         #region Fields
 
         private readonly IntelligenceAgentSessionOptions m_options;
@@ -23,6 +31,8 @@ namespace OutWit.Shared.Intelligence.Agent
         private readonly IntelligenceAgentTurnEvents m_events;
 
         private bool m_isLoading;
+
+        private bool m_hasSpoken;
 
         #endregion
 
@@ -42,11 +52,64 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <summary>
         /// The model's next message.
         /// </summary>
-        /// <param name="request">The request.</param>
+        /// <param name="conversation">The conversation the request is made of.</param>
+        /// <param name="request">The request, for what the model can be given.</param>
         /// <param name="token">Ends the turn.</param>
         /// <returns>The message and why it stopped.</returns>
-        public async Task<IntelligenceConversationResponse> AskAsync(IntelligenceConversationRequest request, CancellationToken token)
+        public async Task<IntelligenceConversationResponse> AskAsync(IntelligenceAgentHistory conversation, Func<IntelligenceCapabilities, IntelligenceConversationRequest> request, CancellationToken token)
         {
+            var known = m_options.Provider.Capabilities;
+            var asked = request(known);
+            try
+            {
+                return await AskAsync(asked, token).ConfigureAwait(false);
+            }
+            catch (IntelligenceCapabilityException exception) when (IsNews(exception.Capability, known))
+            {
+                // The provider learned from this request that its model takes no images: it is asked with their descriptions.
+                return await AskAsync(request(m_options.Provider.Capabilities), token).ConfigureAwait(false);
+            }
+            catch (IntelligenceTransportException refusal) when (refusal is { Code: IntelligenceTransportErrorCode.Rejected, IsContextFull: false, IsModelMissing: false } && !m_hasSpoken &&
+                known.StateOf(IntelligenceCapability.VisionInput) == IntelligenceCapabilityState.Unknown && Images(request(BLIND)) < Images(asked))
+            {
+                // The image stays in the history: a server that refuses it, and never said its model does not see, would
+                // refuse every later turn too. An answer without it shows what the refusal was about.
+                if (await DescribedAsync(request(BLIND), token).ConfigureAwait(false) is not { } response)
+                    throw;
+
+                conversation.IsBlind = true;
+                return response;
+            }
+        }
+
+        private async Task<IntelligenceConversationResponse?> DescribedAsync(IntelligenceConversationRequest request, CancellationToken token)
+        {
+            try
+            {
+                return await AskAsync(request, token).ConfigureAwait(false);
+            }
+            catch (IntelligenceTransportException)
+            {
+                return null;
+            }
+        }
+
+        private static int Images(IntelligenceConversationRequest request)
+        {
+            return request.Messages.SelectMany(message => message.Parts)
+                .Sum(part => part is IntelligenceToolResultPart result ? result.Content.OfType<IntelligenceImagePart>().Count() : part is IntelligenceImagePart ? 1 : 0);
+        }
+
+        private bool IsNews(IntelligenceCapability capability, IntelligenceCapabilities known)
+        {
+            return capability is IntelligenceCapability.VisionInput or IntelligenceCapability.ImageToolResults &&
+                   known.StateOf(capability) != IntelligenceCapabilityState.Unsupported &&
+                   m_options.Provider.Capabilities.StateOf(capability) == IntelligenceCapabilityState.Unsupported;
+        }
+
+        private async Task<IntelligenceConversationResponse> AskAsync(IntelligenceConversationRequest request, CancellationToken token)
+        {
+            m_hasSpoken = false;
             if (!m_options.IsStreamed || m_options.Provider is not IIntelligenceStreamingProvider streaming)
                 return await m_options.Provider.ConverseAsync(request, token).WaitAsync(token).ConfigureAwait(false);
 
@@ -71,6 +134,7 @@ namespace OutWit.Shared.Intelligence.Agent
                         continue;
 
                     case IntelligenceStreamEventKind.TextDelta:
+                        m_hasSpoken = true;
                         m_events.Tell(IntelligenceAgentEventKind.TextDelta, item.Text);
                         break;
 

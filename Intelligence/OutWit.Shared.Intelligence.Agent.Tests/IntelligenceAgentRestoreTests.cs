@@ -111,7 +111,7 @@ public sealed class IntelligenceAgentRestoreTests : IntelligenceAgentTestsBase
     #region Another Model Tests
 
     [TestCase(IntelligenceCapabilityState.Unsupported, IntelligenceCapabilityState.Unsupported, 0)]
-    [TestCase(IntelligenceCapabilityState.Supported, IntelligenceCapabilityState.Unsupported, 1)]
+    [TestCase(IntelligenceCapabilityState.Supported, IntelligenceCapabilityState.Unsupported, 2)]
     [TestCase(IntelligenceCapabilityState.Supported, IntelligenceCapabilityState.Supported, 2)]
     [TestCase(IntelligenceCapabilityState.Unknown, IntelligenceCapabilityState.Unknown, 2)]
     public async Task WhatTheModelCannotBeGivenIsSaidInItsPlaceTest(IntelligenceCapabilityState vision, IntelligenceCapabilityState results, int images)

@@ -56,7 +56,7 @@ namespace OutWit.Shared.Intelligence.Agent
             m_offer = new IntelligenceAgentOffer(registry, options);
             m_dispatcher = dispatcher;
             m_logger = logger;
-            m_history = IntelligenceAgentHistory.Of(options.History, options.Provider.Capabilities);
+            m_history = IntelligenceAgentHistory.Of(options.History);
             Id = string.IsNullOrWhiteSpace(options.SessionId) ? Guid.NewGuid().ToString("N") : options.SessionId;
         }
 

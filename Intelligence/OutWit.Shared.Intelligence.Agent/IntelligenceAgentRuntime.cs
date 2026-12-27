@@ -63,6 +63,9 @@ namespace OutWit.Shared.Intelligence.Agent
             if (budget.MaximumContextCharacters < 0)
                 return $"the budget's MaximumContextCharacters is {budget.MaximumContextCharacters}; the least is 0";
 
+            if (budget.MaximumToolResultImages < 0 || budget.MaximumToolResultImageBytes < 0 || budget.MaximumTurnImages < 0 || budget.MaximumTurnImageBytes < 0)
+                return "the budget has a limit of images that is negative; the least is 0";
+
             return null;
         }
 

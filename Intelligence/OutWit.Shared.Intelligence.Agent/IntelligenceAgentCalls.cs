@@ -45,6 +45,7 @@ namespace OutWit.Shared.Intelligence.Agent
         private readonly PausableClock m_clock;
         private readonly IntelligenceAgentTurnEvents m_events;
         private readonly IntelligenceAgentQuestions? m_questions;
+        private readonly IntelligenceAgentAnswers m_told;
         private readonly Dictionary<string, int> m_seen = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IntelligenceToolResultPart> m_answers = new(StringComparer.Ordinal);
         private readonly List<IntelligenceToolCallPart> m_open = [];
@@ -67,6 +68,7 @@ namespace OutWit.Shared.Intelligence.Agent
             m_clock = clock;
             m_events = events;
             m_questions = questions;
+            m_told = new IntelligenceAgentAnswers(options.Budget);
         }
 
         #endregion
@@ -126,7 +128,7 @@ namespace OutWit.Shared.Intelligence.Agent
                     var result = m_questions is not null && m_offer.IsQuestion(call.Name)
                         ? await m_questions.AskAsync(call, arguments.RootElement).ConfigureAwait(false)
                         : await RunAsync(call, arguments.RootElement, token).ConfigureAwait(false);
-                    Completed(call, result, Answer(call, result));
+                    Completed(call, result, m_told.Of(call, result));
                 }
             }
 
@@ -242,21 +244,7 @@ namespace OutWit.Shared.Intelligence.Agent
         private void NotRun(IntelligenceToolCallPart call, IntelligenceToolStatus status, string why, string code)
         {
             var result = IntelligenceToolResult.Ended(status, why, code);
-            Completed(call, result, Answer(call, result));
-        }
-
-        // What the model is told of a call's end: the answer, or how it ended and why, cut to the budget.
-        private IntelligenceToolResultPart Answer(IntelligenceToolCallPart call, IntelligenceToolResult result)
-        {
-            var text = result.IsSucceeded
-                ? string.Concat(result.Parts.Select(part => part switch
-                {
-                    IntelligenceToolJsonPart json => json.Value.GetRawText(),
-                    IntelligenceToolTextPart words => words.Text,
-                    _ => string.Empty
-                }))
-                : $"{result.Status}: {result.Message}";
-            return new IntelligenceToolResultPart(call.CallId, IntelligenceAgentTurn.Cut(text, m_options.Budget.MaximumToolResultCharacters), !result.IsSucceeded);
+            Completed(call, result, m_told.Of(call, result));
         }
 
         // Arguments as one text whatever the order of their members, a member sent as null being one not sent: the same

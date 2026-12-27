@@ -24,7 +24,8 @@ every call the model proposed has ended with a `ToolCompleted` before it, run or
 `OutcomeUnknown`, one cut before it ran, or while a person decided, as `Cancelled`). Budgets
 (`IntelligenceAgentBudget`): model requests (8), tool calls (16), runs of one call with the same arguments (2; the
 order of its members and a member sent as `null` make no other call), time (120 s; zero, negative or longer than about
-49 days is no limit), output tokens per request, characters of a tool's answer and of the state. A budget that cannot
+49 days is no limit), output tokens per request, characters of a tool's answer and of the state, images
+of tools (4 and 4 MB in one answer, 12 and 12 MB in a turn). A budget that cannot
 hold (no model request, a negative count) is refused when the session opens. A round of nothing but repeated calls
 ends the turn, and so does an empty answer. Cancellation starts no new call. One turn runs at a time; a turn that says
 nothing (no text, no image) is refused.
@@ -96,7 +97,8 @@ await using var session = runtime.OpenSession(new IntelligenceAgentSessionOption
 
 - The application's state is told again only where it changed since the history last told it.
 - The conversation may go on with another model. Thinking of another provider is not sent; an image for a model known not
-  to see is sent as `[image not shown to this model]`, and a part this version could not read likewise in words. The
+  to see is sent as `[image not shown to this model]`, with its description when it has one, and a part this version could
+  not read likewise in words. The
   history itself keeps them.
 - A history that is not well formed (a call without its answer) is refused at `OpenSession` with an `ArgumentException`
   that says what is wrong. Whole turns, from the first or from any later one, are always well formed.
@@ -171,6 +173,25 @@ time is not the turn's either.
   turn does not end while something waits, unless its budget does. False: no turn runs, or it asks the model no more, and
   the words go into the next. What was taken and not told comes back in the last event's `Untold`.
 
+## Images of tools (3.3.0)
+
+A tool's answer reaches the model with its parts in their order (`IntelligenceToolImagePart`, in the Tools package). Text
+is cut to the budget; an image never is: one past the budget's number or bytes is not sent, and its description says so
+in its place. How the rest goes follows from what the provider says of its model (`Capabilities`), asked at every request:
+
+| The model | What it is sent |
+|---|---|
+| takes images in tools' answers (Claude, a local model that sees) | the image, where the tool put it |
+| sees, but its service has no place for an image there (OpenAI, compatible servers) | `[image 1, in the next message]` in the answer, and right after the round's answers a message with the images, each before its words |
+| does not see | `[image not shown to this model: …]` with the description |
+
+- The history keeps the image where the tool put it, whichever way it was sent: another model may see it.
+- A local service knows its model only after the first request, and a compatible server never says. When such a service
+  refuses a request that holds a tool's image, it is asked once more with the descriptions; when that is answered, the
+  session goes on with them, or the image in its history would fail every later turn.
+- An image the person adds themselves is another matter: a model that does not see refuses the turn (`CapabilityMissing`),
+  and the person is told.
+
 ## Namespaces (3.0.0)
 
 As in OutWit.Common: `OutWit.Shared.Intelligence.Agent` holds the runtime; `.Interfaces` the session, the runtime, the
@@ -180,8 +201,8 @@ approval request.
 ## 3.3.0
 
 A conversation can be kept and opened again, a turn says why it ended in a code, a host can look at an answer before the
-turn ends with it, the model can ask the person, a tool may take long, the application may begin a turn, and words may be
-said while one runs, as above. Nothing a host wrote for 3.2 has to change.
+turn ends with it, the model can ask the person, a tool may take long or answer with an image, the application may begin a turn, and words
+may be said while one runs, as above. Nothing a host wrote for 3.2 has to change.
 
 ## 3.2.0
 

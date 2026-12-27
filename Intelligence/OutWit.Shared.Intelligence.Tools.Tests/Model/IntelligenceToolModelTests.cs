@@ -104,6 +104,48 @@ public class IntelligenceToolModelTests
     }
 
     [Test]
+    public void AnImageIsComparedByValueAndCopiedTest()
+    {
+        byte[] bytes = [1, 2, 3];
+        var image = new IntelligenceToolImagePart(bytes, "image/png", "A chart");
+        bytes[0] = 9;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(image.Data, Is.EqualTo(new byte[] { 1, 2, 3 }), "copied");
+            Assert.That(image.Clone().Is(image), Is.True);
+            Assert.That(image.Clone().Data, Is.Not.SameAs(image.Data));
+            Assert.That(image.Is(new IntelligenceToolImagePart([1, 2, 4], "image/png", "A chart")), Is.False);
+            Assert.That(image.Is(new IntelligenceToolImagePart([1, 2, 3], "image/jpeg", "A chart")), Is.False);
+            Assert.That(image.Is(new IntelligenceToolImagePart([1, 2, 3], "image/png", "A page")), Is.False);
+        });
+    }
+
+    [Test]
+    public void AnImageSaysWhatItShowsTest()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => new IntelligenceToolImagePart([], "image/png", "A chart"), Throws.ArgumentException);
+            Assert.That(() => new IntelligenceToolImagePart([1], " ", "A chart"), Throws.ArgumentException);
+            Assert.That(() => new IntelligenceToolImagePart([1], "image/png", " "), Throws.ArgumentException);
+        });
+    }
+
+    [Test]
+    public void AResultOfSeveralPartsKeepsTheirOrderTest()
+    {
+        IntelligenceToolPart[] parts = [new IntelligenceToolTextPart("Sales by month"), new IntelligenceToolImagePart([1], "image/png", "A chart")];
+
+        var result = IntelligenceToolResult.Succeeded(parts);
+        parts[0] = new IntelligenceToolTextPart("changed");
+
+        Assert.That(result.IsSucceeded, Is.True);
+        Assert.That(result.Parts.Select(part => part.GetType()), Is.EqualTo(new[] { typeof(IntelligenceToolTextPart), typeof(IntelligenceToolImagePart) }));
+        Assert.That(((IntelligenceToolTextPart)result.Parts[0]).Text, Is.EqualTo("Sales by month"));
+    }
+
+    [Test]
     public void ACallThatSucceededIsNotMadeWithWordsTest()
     {
         Assert.Multiple(() =>
