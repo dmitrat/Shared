@@ -9,12 +9,12 @@ state as its context providers tell it, and the host's policy.
 
 `IIntelligenceAgentSession.RunTurnAsync` runs one turn and tells it as events:
 
-1. The person's words go in with the application's state now (each `IIntelligenceContextProvider`, asked at every turn),
-   said as data. Only the host's instructions instruct.
+1. The person's words go in with what is new of the application's state (each `IIntelligenceContextProvider`, asked at
+   every turn), said as data. Only the host's instructions instruct.
 2. The model is asked, its answer streamed where the provider can.
 3. The tools it calls run one after another through the host's `IIntelligenceToolDispatcher`: the schema, the policy,
-   the handler. Only a tool the model was offered runs (`Offers` filters the catalog); a call whose arguments are not a
-   JSON object is refused. A call that needs a person's approval waits for the host's `IIntelligenceApprovalBroker` and
+   the handler. Only a tool the model was offered runs (`Offers` filters the catalog, below); a call whose arguments are
+   not a JSON object is refused. A call that needs a person's approval waits for the host's `IIntelligenceApprovalBroker` and
    runs only with the approval of that very proposal; without a broker it does not run. The person's time to decide is
    theirs: the turn's clock stands while they do.
 4. Their answers go back, cut to the budget, and the model is asked again, until it answers.
@@ -31,9 +31,26 @@ nothing (no text, no image) is refused.
 
 The history a turn leaves is always well formed: a call that ran says what it gave, a call cut while it ran says its
 effect is not known, a call never started is answered as not run, and a call id a server used twice is made unique.
-A turn the model never answered leaves the history exactly as it was. The history holds no state of the application:
-the state goes with the turn's own words in that turn's requests, and only there. A session keeps its own copy of its
-options and its history in memory only.
+A turn the model never answered leaves the history exactly as it was. A session keeps its own copy of its options and
+its history in memory only.
+
+## A history that is only added to
+
+Claude's latest models hold their thinking to all that came before it: the instructions, the tools, the earlier
+messages. A request that gives the thinking back with any of that changed is refused (HTTP 400), and what a service
+cached of a conversation is lost with the first change. So every request of a session begins with what the one before
+it held:
+
+- **The application's state stays where it was said.** A turn says what is new of it: a provider's text that is not the
+  one it was last told with. What has not changed is `unchanged`, and one line when nothing has; a provider with
+  nothing more to say is `not known now`, or the model would go on from the old. In `Transcript` the state is a text
+  part of the person's message with `IsContext` set: a host that shows the conversation shows
+  `IntelligenceMessage.Words`, which leaves it out.
+- **The tools are those of the moment the session opened**, in the order of their names. `Offers` chooses them then, and
+  is asked again at each call: a tool it no longer lets through, or that is no longer registered, stays in the list and
+  its call is answered `NotAvailable`. A tool registered later waits for the next session.
+- **Reasoning the service would not take back is let go** (`IntelligenceConversationResponse.IsContinuationDropped`):
+  the words and the calls stay, and the next request does not meet the same refusal.
 
 A cancelled turn stops waiting for the call it was running, but the call goes on until its tool returns, whether the
 tool heeds the cancellation or not: the session's next call waits for it, so the tools of one session never run side
@@ -58,6 +75,13 @@ await foreach (var item in session.RunTurnAsync(new IntelligenceUserTurn("Show m
 As in OutWit.Common: `OutWit.Shared.Intelligence.Agent` holds the runtime; `.Interfaces` the session, the runtime, the
 approval broker and the context provider; `.Model` the options, the budget, a person's turn, the events and the
 approval request.
+
+## 3.2.0
+
+The history is only added to, as above. Before, the application's state went with a turn's words in that turn's requests
+and was taken out of them afterwards, and the tools were read anew for every request: from the second turn on, a model
+that thinks and holds its thinking to what came before it refused the conversation. What a host sees of it:
+[MIGRATION.md](https://github.com/dmitrat/Shared/blob/main/Intelligence/MIGRATION.md).
 
 ## 3.1.0
 

@@ -45,14 +45,30 @@ is not sent (a tool's empty answer is a result without content). The model's thi
 back where it stood among the text and the tool uses, as it came, and only to Claude; an answer cut short keeps none.
 A streamed turn may ask for up to 64,000 output tokens, and a stream silent for the connection's timeout fails with
 `Timeout`; an error the stream says (`overloaded_error`, ...) fails it with its category. A final-answer schema is not
-sent with tools. A model that thinks (Sonnet 5.5, Opus 5.5, Fable and Mythos, or any model asked for an effort) takes
-no forced choice of a tool: `Required` or `Specific` is refused before anything is sent
+sent with tools. The latest models (Opus and Sonnet 5.5 and 5.6, Fable and Mythos 5.1 and 5.2) take no forced choice of
+a tool, whatever their thinking: `Required` or `Specific` is refused before anything is sent
 (`IntelligenceCapabilityException`), and the provider's `Capabilities` say so for its connection's model.
+
+**Thinking and what came before it (3.2.0).** The latest models take a thinking block back only after the instructions,
+the tools and the messages it first came after; when any of that changed, the request is refused with HTTP 400. A host
+keeps a conversation by adding to it and changing nothing (`OutWit.Shared.Intelligence.Agent` does). A conversation whose
+beginning did change, for one held by an older version of the application, is not lost: the provider asks once more and
+lets the service drop the thinking it would not take (`thinking.block_binding.prefix_mismatch_behavior: "drop_block"`,
+under its beta header), or, for a request that turned thinking off, sends none of it. The answer then has
+`IsContinuationDropped`: a host that keeps the history lets go of the continuations of the messages it sent. No other
+refusal is asked again.
 
 ## Namespaces (3.0.0)
 
 The provider, its factory and its plugin stay in this package's root namespace; the contract's types moved by kind
 (`OutWit.Shared.Intelligence.Providers.Interfaces`, `.Model`, `.Exceptions`, `.Utils`).
+
+## 3.2.0
+
+The refusal of a changed conversation answered as above. Opus 5.6 and Sonnet 5.6 think least where the answer's limit
+asks for it, as their family does. A forced choice of a tool is refused for the models that refuse it and goes to the
+others; before, it was refused for every model that thinks. Two texts in a row in a streamed answer stay two parts, as
+they came. On .NET 8 and 9 the package asks for a System.Text.Json without known vulnerabilities.
 
 ## 3.1.0
 

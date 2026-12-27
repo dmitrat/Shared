@@ -200,10 +200,10 @@ public class IntelligenceAgentLifecycleTests : IntelligenceAgentTestsBase
         await RunAsync(session, words);
         await RunAsync(session, "Second?");
 
-        var first = model.Requests[1].Messages[0].Parts.OfType<IntelligenceTextPart>().Select(part => part.Text).ToArray();
-        Assert.That(first, Is.EqualTo(new[] { words }), "the person's words are theirs, whatever they say");
-        Assert.That(session.Transcript.SelectMany(message => message.Parts).OfType<IntelligenceTextPart>().Count(part => part.Text.Contains("route: runs")), Is.Zero,
-            "the history holds no state of the application");
+        var first = model.Requests[1].Messages[0].Parts.OfType<IntelligenceTextPart>().ToArray();
+        Assert.That(first.Select(part => part.IsContext), Is.EqualTo(new[] { false, true }));
+        Assert.That(first[0].Text, Is.EqualTo(words), "the person's words are theirs, whatever they say");
+        Assert.That(session.Transcript[0].Words, Is.EqualTo(words), "and what they said is told without the state beside it");
     }
 
     [Test]

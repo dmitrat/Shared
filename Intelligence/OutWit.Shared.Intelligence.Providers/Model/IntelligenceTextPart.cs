@@ -7,7 +7,8 @@ using OutWit.Common.Values;
 namespace OutWit.Shared.Intelligence.Providers.Model
 {
     /// <summary>
-    /// Text in a message.
+    /// Text in a message: what the one who speaks says, or, in a person's message, the application's state the host says
+    /// beside their words.
     /// </summary>
     public sealed class IntelligenceTextPart : IntelligencePart
     {
@@ -29,13 +30,13 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// <inheritdoc />
         public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
         {
-            return modelBase is IntelligenceTextPart other && string.Equals(Text, other.Text, StringComparison.Ordinal);
+            return modelBase is IntelligenceTextPart other && string.Equals(Text, other.Text, StringComparison.Ordinal) && IsContext == other.IsContext;
         }
 
         /// <inheritdoc />
         public override IntelligenceTextPart Clone()
         {
-            return new IntelligenceTextPart(Text);
+            return new IntelligenceTextPart(Text) { IsContext = IsContext };
         }
 
         #endregion
@@ -46,6 +47,12 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// The text.
         /// </summary>
         public string Text { get; }
+
+        /// <summary>
+        /// Whether the text is the application's state, said by the host beside a person's words, and not the words
+        /// themselves. A provider sends it as any text; a host that shows the conversation leaves it out.
+        /// </summary>
+        public bool IsContext { get; init; }
 
         #endregion
     }

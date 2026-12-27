@@ -93,9 +93,16 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         public IReadOnlyList<IntelligenceToolCallPart> ToolCalls => Parts.OfType<IntelligenceToolCallPart>().ToList();
 
         /// <summary>
-        /// The message's text parts, joined; empty when it has none.
+        /// The message's text parts, joined, the application's state said beside a person's words included; empty when it
+        /// has none.
         /// </summary>
         public string Text => string.Concat(Parts.OfType<IntelligenceTextPart>().Select(part => part.Text));
+
+        /// <summary>
+        /// What the one who speaks says, for a host that shows the conversation: the text parts, joined, without the
+        /// application's state (<see cref="IntelligenceTextPart.IsContext"/>).
+        /// </summary>
+        public string Words => string.Concat(Parts.OfType<IntelligenceTextPart>().Where(part => !part.IsContext).Select(part => part.Text));
 
         #endregion
     }

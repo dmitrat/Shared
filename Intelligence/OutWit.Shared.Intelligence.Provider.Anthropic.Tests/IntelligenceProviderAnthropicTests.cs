@@ -77,6 +77,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
         [TestCase("claude-opus-5", "disabled", null)]
         [TestCase("claude-haiku-5-5", "disabled", null)]
         [TestCase("claude-opus-5-5", null, "low")]
+        [TestCase("claude-opus-5-6", null, "low")]
+        [TestCase("claude-sonnet-5-6", null, "low")]
         [TestCase("claude-fable-5-2", null, "low")]
         [TestCase("claude-mythos-5-1", null, "low")]
         [TestCase("claude-opus-4-8", null, null)]

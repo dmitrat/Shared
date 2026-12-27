@@ -10,8 +10,8 @@ namespace OutWit.Shared.Intelligence.Agent.Interfaces
     /// <summary>
     /// One conversation with a model that operates the application: its history, one turn at a time. A turn's events end
     /// with exactly one of TurnCompleted, TurnCancelled and TurnFailed, which is the last of them: every call proposed in the
-    /// turn has ended in an event before it. The history a turn leaves is always well formed, holds no state of the
-    /// application, and a turn the model never answered leaves it exactly as it was. The session owns no application data:
+    /// turn has ended in an event before it. The history a turn leaves is always well formed and is only added to: the
+    /// application's state stays where it was said, and a turn the model never answered leaves the history exactly as it was. The session owns no application data:
     /// the tools and the host do. A tool call a cancelled turn stopped waiting for runs on until its tool returns: the
     /// session's next call waits for it, and disposing the session returns only once no call of it runs, so a tool that
     /// does not heed cancellation holds the disposal.

@@ -39,9 +39,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             if (!string.IsNullOrWhiteSpace(request.AnswerSchema) && request.Tools.Count > 0)
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.StructuredOutputWithTools);
 
-            // A model that thinks takes no forced choice of a tool: only auto and none.
+            // The latest models take no forced choice of a tool: only auto and none.
             var choice = request.ToolChoice ?? IntelligenceToolChoice.AUTO;
-            if (choice.Kind is IntelligenceToolChoiceKind.Required or IntelligenceToolChoiceKind.Specific && ThinkingPolicyAnthropic.IsThinking(model, request.Reasoning))
+            if (choice.Kind is IntelligenceToolChoiceKind.Required or IntelligenceToolChoiceKind.Specific && !ThinkingPolicyAnthropic.TakesForcedChoice(model))
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.ToolChoice);
 
             var parameters = new MessageCreateParams
@@ -67,6 +67,18 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
             // Claude's API takes no sampling parameters: the request's temperature and seed are not sent.
             return ThinkingPolicyAnthropic.Apply(parameters, model, request.Reasoning);
+        }
+
+        /// <summary>
+        /// A request without the thinking its messages carry: the words and the calls stay.
+        /// </summary>
+        public static IntelligenceConversationRequest WithoutThinking(IntelligenceConversationRequest request)
+        {
+            var bare = request.Clone();
+            foreach (var message in bare.Messages)
+                message.Continuation = null;
+
+            return bare;
         }
 
         /// <summary>

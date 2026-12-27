@@ -36,6 +36,7 @@ namespace OutWit.Shared.Intelligence.Agent
         #region Fields
 
         private readonly IntelligenceAgentSessionOptions m_options;
+        private readonly IntelligenceAgentOffer m_offer;
         private readonly IIntelligenceToolDispatcher m_dispatcher;
         private readonly IntelligenceAgentOperations m_operations;
         private readonly string m_sessionId;
@@ -51,10 +52,11 @@ namespace OutWit.Shared.Intelligence.Agent
 
         #region Constructors
 
-        public IntelligenceAgentCalls(IntelligenceAgentSessionOptions options, IIntelligenceToolDispatcher dispatcher, IntelligenceAgentOperations operations,
+        public IntelligenceAgentCalls(IntelligenceAgentSessionOptions options, IntelligenceAgentOffer offer, IIntelligenceToolDispatcher dispatcher, IntelligenceAgentOperations operations,
             string sessionId, IntelligenceAgentClock clock, Action<IntelligenceAgentEventKind, string?, string?, string?, IntelligenceToolResult?, IntelligenceUsage?, double?, bool?> emit)
         {
             m_options = options;
+            m_offer = offer;
             m_dispatcher = dispatcher;
             m_operations = operations;
             m_sessionId = sessionId;
@@ -70,12 +72,11 @@ namespace OutWit.Shared.Intelligence.Agent
         /// Runs the calls of one of the model's messages.
         /// </summary>
         /// <param name="calls">The calls, in the model's order.</param>
-        /// <param name="offered">The tools the model was offered in the request it answered.</param>
         /// <param name="unsound">The calls whose arguments were not a JSON object: refused, never run.</param>
         /// <param name="token">Ends the round.</param>
         /// <returns>The tools' message, and why the turn must end, when it must.</returns>
-        public async Task<(IntelligenceMessage Message, string? Ending)> RunAsync(IReadOnlyList<IntelligenceToolCallPart> calls, IReadOnlySet<string> offered,
-            IReadOnlySet<string> unsound, CancellationToken token)
+        public async Task<(IntelligenceMessage Message, string? Ending)> RunAsync(IReadOnlyList<IntelligenceToolCallPart> calls, IReadOnlySet<string> unsound,
+            CancellationToken token)
         {
             m_answers.Clear();
             var repeats = 0;
@@ -85,9 +86,9 @@ namespace OutWit.Shared.Intelligence.Agent
                 token.ThrowIfCancellationRequested();
                 m_open.Add(call);
                 m_emit(IntelligenceAgentEventKind.ToolProposed, null, call.Name, call.CallId, null, null, null, null);
-                if (!offered.Contains(call.Name))
+                if (m_offer.WhyNot(call.Name) is { } why)
                 {
-                    NotRun(call, IntelligenceToolStatus.NotAvailable, $"there is no tool '{call.Name}' among those offered");
+                    NotRun(call, IntelligenceToolStatus.NotAvailable, why);
                     continue;
                 }
 

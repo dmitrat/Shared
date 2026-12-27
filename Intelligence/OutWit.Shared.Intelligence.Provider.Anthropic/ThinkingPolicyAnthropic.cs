@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json;
 using Anthropic.Models.Messages;
 using OutWit.Shared.Intelligence.Providers.Model;
 
@@ -23,7 +24,26 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         // Thinking is always on; effort is the only control, and low keeps it short.
         private static readonly string[] LOW_EFFORT =
-            ["claude-opus-5-5", "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2"];
+        [
+            "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
+            "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2"
+        ];
+
+        // No forced choice of a tool, whatever the thinking; every other model takes one.
+        private static readonly string[] FREE_CHOICE =
+        [
+            "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5-1", "claude-fable-5-2",
+            "claude-mythos-5-1", "claude-mythos-5-2"
+        ];
+
+        // The thinking the service would not take back is dropped, and the request answered without it.
+        private static readonly JsonElement DROPPING =
+            JsonDocument.Parse("""{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}}""").RootElement.Clone();
+
+        /// <summary>
+        /// The beta that lets a request say what becomes of thinking bound to another conversation.
+        /// </summary>
+        internal const string BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
         private const int SNAPSHOT_DATE_LENGTH = 8;
 
@@ -61,16 +81,24 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         }
 
         /// <summary>
-        /// Whether a request thinks as <see cref="Apply"/> sets it: a caller's effort, or a model that cannot stop
-        /// thinking. A model that thinks takes no forced choice of a tool.
+        /// Whether a model may be told that it must call a tool, or which: its latest generation refuses that.
         /// </summary>
         /// <param name="model">The model the request is sent to.</param>
-        /// <param name="reasoning">What the caller asked for.</param>
-        /// <returns>True when the model thinks.</returns>
-        internal static bool IsThinking(string model, IntelligenceReasoning reasoning)
+        /// <returns>True when it may.</returns>
+        internal static bool TakesForcedChoice(string model)
         {
-            return reasoning is IntelligenceReasoning.Low or IntelligenceReasoning.Medium or IntelligenceReasoning.High ||
-                   Matches(model, BETWEEN_TOOLS) || Matches(model, LOW_EFFORT);
+            return !Matches(model, FREE_CHOICE);
+        }
+
+        /// <summary>
+        /// The request asking the service to drop the thinking it would not take back, for a request whose model may think;
+        /// it goes with <see cref="BINDING_BETA"/>. A request that turned thinking off cannot ask that.
+        /// </summary>
+        /// <param name="parameters">The request the service refused.</param>
+        /// <returns>The request to send in its place; null when it turned thinking off.</returns>
+        internal static MessageCreateParams? Dropping(MessageCreateParams parameters)
+        {
+            return parameters.Thinking is null ? parameters with { Thinking = new ThinkingConfigParam(DROPPING) } : null;
         }
 
         // A family's own identifier or its dated snapshot, never a later model that shares the prefix:

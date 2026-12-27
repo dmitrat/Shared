@@ -122,6 +122,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             switch (ConversationWireAnthropic.String(block, "type"))
             {
                 case "text":
+                    // Two texts in a row stay two parts, as they came: joined, they would go back as another message.
+                    m_assembler.Break();
                     Add(events, m_assembler.Text(ConversationWireAnthropic.String(block, "text")));
                     break;
 

@@ -18,9 +18,17 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
             RequestJson = await request.Content!.ReadAsStringAsync(cancellationToken);
             ApiKey = request.Headers.TryGetValues("x-api-key", out var keys) ? keys.Single() : string.Empty;
             Authorization = request.Headers.Authorization is { } authorization ? authorization.Scheme + " " + authorization.Parameter : string.Empty;
+            Beta = request.Headers.TryGetValues("anthropic-beta", out var betas) ? string.Join(",", betas) : string.Empty;
+            Requests.Add(RequestJson);
             Version = request.Headers.TryGetValues("anthropic-version", out var versions) ? versions.Single() : string.Empty;
             if (Hang)
                 await Task.Delay(Timeout.Infinite, cancellationToken);
+            if (Answers.Count > 0)
+            {
+                var (answered, words) = Answers.Dequeue();
+                return new HttpResponseMessage(answered) { Content = new StringContent(words, Encoding.UTF8, answered == HttpStatusCode.OK ? ContentType : "application/json") };
+            }
+
             var blocks = Enumerable.Repeat(new { type = "text", text = StructuredJson }, TextBlocks).ToArray();
             var body = RawResponse ?? JsonSerializer.Serialize(new
             {
@@ -43,6 +51,10 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
 
         public string RequestJson { get; private set; } = string.Empty;
 
+        public List<string> Requests { get; } = [];
+
+        public string Beta { get; private set; } = string.Empty;
+
         public string ApiKey { get; private set; } = string.Empty;
 
         public string Version { get; private set; } = string.Empty;
@@ -64,6 +76,11 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests.Fixtures
         public string ContentType { get; set; } = "application/json";
 
         public Queue<HttpStatusCode> StatusSequence { get; } = new();
+
+        /// <summary>
+        /// What is answered first, each once, before the settings above say it.
+        /// </summary>
+        public Queue<(HttpStatusCode Status, string Body)> Answers { get; } = new();
 
         #endregion
     }

@@ -105,7 +105,7 @@ public class IntelligenceAgentTurnTests : IntelligenceAgentTestsBase
     #region State Tests
 
     [Test]
-    public async Task OnlyTheLatestStateGoesToTheModelTest()
+    public async Task TheStateStaysWhereItWasSaidTest()
     {
         var state = new FixedState("page", "route: runs");
         var model = new ScriptedProvider().ThenSay("One.").ThenSay("Two.");
@@ -117,9 +117,8 @@ public class IntelligenceAgentTurnTests : IntelligenceAgentTestsBase
         var texts = model.Requests[1].Messages.Where(message => message.Role == IntelligenceRole.User)
             .Select(message => message.Parts.OfType<IntelligenceTextPart>().Select(part => part.Text).ToArray()).ToArray();
         Assert.That(state.Asked, Is.EqualTo(2));
-        Assert.That(texts[0], Is.EqualTo(new[] { "First?" }), "the person's words stay, the state of then goes");
-        Assert.That(texts[1][0], Is.EqualTo("Second?"));
-        Assert.That(texts[1][1], Does.StartWith("The application's state now, as data:"));
+        Assert.That(texts[0], Is.EqualTo(new[] { "First?", "The application's state now, as data:\n[page r7] route: runs" }), "said once, never taken back");
+        Assert.That(texts[1], Is.EqualTo(new[] { "Second?", "The application's state has not changed since it was last told." }));
     }
 
     [Test]

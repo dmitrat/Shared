@@ -16,8 +16,9 @@ namespace OutWit.Shared.Intelligence.Agent
     /// <summary>
     /// A session: its history and its one running turn. A turn runs on its own and tells its events through a channel,
     /// so a tool's progress, said from wherever the tool runs, arrives in order with the rest; the history it leaves
-    /// becomes the session's when the turn ends. The tool calls its turns started are followed until they return: the
-    /// next call waits for them, and closing the session returns only once none runs.
+    /// becomes the session's when the turn ends. The tools offered are those of the moment it opened. The tool calls its
+    /// turns started are followed until they return: the next call waits for them, and closing the session returns only
+    /// once none runs.
     /// </summary>
     internal sealed class IntelligenceAgentSession : IIntelligenceAgentSession
     {
@@ -25,7 +26,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private readonly IntelligenceAgentSessionOptions m_options;
 
-        private readonly IIntelligenceToolRegistry m_registry;
+        private readonly IntelligenceAgentOffer m_offer;
 
         private readonly IIntelligenceToolDispatcher m_dispatcher;
 
@@ -35,7 +36,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private readonly IntelligenceAgentOperations m_operations = new();
 
-        private List<IntelligenceMessage> m_transcript = [];
+        private IntelligenceAgentHistory m_history = new();
 
         private CancellationTokenSource? m_running;
 
@@ -50,7 +51,7 @@ namespace OutWit.Shared.Intelligence.Agent
         public IntelligenceAgentSession(IntelligenceAgentSessionOptions options, IIntelligenceToolRegistry registry, IIntelligenceToolDispatcher dispatcher, ILogger? logger)
         {
             m_options = options;
-            m_registry = registry;
+            m_offer = new IntelligenceAgentOffer(registry, options);
             m_dispatcher = dispatcher;
             m_logger = logger;
         }
@@ -85,7 +86,7 @@ namespace OutWit.Shared.Intelligence.Agent
 
             // The turn is started and made known in one step: a close that comes at any moment finds it and waits for it.
             CancellationTokenSource running;
-            Task<List<IntelligenceMessage>?> task;
+            Task<IntelligenceAgentHistory?> task;
             var events = Channel.CreateUnbounded<IntelligenceAgentEvent>(new UnboundedChannelOptions { SingleReader = true });
             lock (m_lock)
             {
@@ -96,8 +97,8 @@ namespace OutWit.Shared.Intelligence.Agent
                     throw new InvalidOperationException("a turn is already running in this session");
 
                 running = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                var history = m_transcript.Select(message => message.Clone()).ToList();
-                var work = new IntelligenceAgentTurn(m_options, m_registry, m_dispatcher, m_operations, m_logger, Id, history, turn, events.Writer);
+                var history = m_history.Clone();
+                var work = new IntelligenceAgentTurn(m_options, m_offer, m_dispatcher, m_operations, m_logger, Id, history, turn, events.Writer);
                 var token = running.Token;
                 task = Task.Run(() => work.RunAsync(token, cancellationToken), CancellationToken.None);
                 m_running = running;
@@ -118,7 +119,7 @@ namespace OutWit.Shared.Intelligence.Agent
                 // nothing of it, and a turn that broke or that the model never answered leaves the transcript as it was;
                 // either way the session is free.
                 CancelQuietly(running);
-                List<IntelligenceMessage>? left = null;
+                IntelligenceAgentHistory? left = null;
                 try
                 {
                     left = await task.ConfigureAwait(false);
@@ -132,7 +133,7 @@ namespace OutWit.Shared.Intelligence.Agent
                     lock (m_lock)
                     {
                         if (left is not null && !m_isClosed)
-                            m_transcript = left;
+                            m_history = left;
 
                         m_running = null;
                         m_turn = null;
@@ -162,7 +163,7 @@ namespace OutWit.Shared.Intelligence.Agent
             lock (m_lock)
             {
                 m_isClosed = true;
-                m_transcript = [];
+                m_history = new IntelligenceAgentHistory();
                 running = m_running;
                 turn = m_turn;
             }
@@ -196,7 +197,7 @@ namespace OutWit.Shared.Intelligence.Agent
             get
             {
                 lock (m_lock)
-                    return m_transcript.Select(message => message.Clone()).ToList();
+                    return m_history.Messages.Select(message => message.Clone()).ToList();
             }
         }
 

@@ -1,5 +1,25 @@
 # Moving to Shared.Intelligence 3.x
 
+## From 3.1 to 3.2: the history is only added to
+
+3.1 took the application's state out of a turn's words once the turn was over, on purpose, and its README said so.
+Claude's latest models refuse that: they hold their thinking to every message before it, so the second turn of a
+conversation with a context provider failed on them with HTTP 400. In 3.2 nothing that was sent changes. Nothing needs
+to be rewritten; a host meets this:
+
+- `IIntelligenceAgentSession.Transcript` holds the application's state where it was said, as a text part with
+  `IsContext` set. A host that shows the conversation takes `IntelligenceMessage.Words`, which leaves it out;
+  `Text` is still all the text parts.
+- The state is told only when a provider's text changed; otherwise the model reads that it has not. A provider whose
+  text holds something that always changes (the time, to the second) makes the state new in every turn: leave it out,
+  or round it.
+- The tools offered are chosen when the session opens. A host that registers tools later opens a new session for them;
+  `Offers` is still asked at each call, and a tool it turns away is answered as not available.
+- `IntelligenceToolChoice.REQUIRED` and `Specific` now go to the Claude models that take them (Opus 5, Sonnet 5,
+  Haiku 5.5, Fable 5 and earlier); the later ones refuse them as before.
+
+## From 2.x to 3.0: the types live by kind
+
 Before 3.0.0 every public type of a package lived in its root namespace (`OutWit.Shared.Intelligence.Providers`,
 `OutWit.Shared.Intelligence.Tools`, `OutWit.Shared.Intelligence.Agent`). From 3.0.0 they live by kind, as in
 OutWit.Common: `Interfaces`, `Model` (data and its enumerations), `Exceptions`, `Utils` (rules and helpers), and

@@ -172,6 +172,33 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         }
 
         [Test]
+        public void TheStateBesideAPersonsWordsIsNotTheirWordsTest()
+        {
+            var message = new IntelligenceMessage
+            {
+                Role = IntelligenceRole.User, Parts = [new IntelligenceTextPart("Where am I?"), new IntelligenceTextPart("route: runs") { IsContext = true }]
+            };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(message.Words, Is.EqualTo("Where am I?"));
+                Assert.That(message.Text, Is.EqualTo("Where am I?route: runs"), "the text is all of it: a provider that reads it leaves nothing out");
+                Assert.That(message.Clone().Is(message), Is.True);
+                Assert.That(message.Clone().Parts.OfType<IntelligenceTextPart>().Select(part => part.IsContext), Is.EqualTo(new[] { false, true }));
+                Assert.That(new IntelligenceTextPart("route: runs").Is(message.Parts[1]), Is.False, "the same words, said by the person");
+            });
+        }
+
+        [Test]
+        public void AnAnswerSaysWhetherReasoningWasDroppedTest()
+        {
+            var response = new IntelligenceConversationResponse { IsContinuationDropped = true };
+
+            Assert.That(response.Clone().Is(response), Is.True);
+            Assert.That(new IntelligenceConversationResponse { Message = response.Message }.Is(response), Is.False);
+        }
+
+        [Test]
         public void CapabilitiesSayWhatIsKnownAndFromWhereTest()
         {
             var known = IntelligenceCapabilities.Known((IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported));

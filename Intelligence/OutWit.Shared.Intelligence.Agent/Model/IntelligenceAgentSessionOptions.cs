@@ -62,10 +62,17 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// <summary>Whether the model's answer is told as it comes, where the provider can.</summary>
         public bool IsStreamed { get; init; } = true;
 
-        /// <summary>Which of the catalog's tools the model is offered; null offers all.</summary>
+        /// <summary>
+        /// Which of the catalog's tools the model is offered; null offers all. The tools offered are chosen when the session
+        /// opens and stay its life: the filter is asked again at each call, and a tool it no longer lets through is answered
+        /// as not available.
+        /// </summary>
         public Func<IntelligenceToolCatalogEntry, bool>? Offers { get; init; }
 
-        /// <summary>Where the application's state comes from, each asked at every turn.</summary>
+        /// <summary>
+        /// Where the application's state comes from, each asked at every turn; what has not changed since the model was last
+        /// told is not told again.
+        /// </summary>
         public IReadOnlyList<IIntelligenceContextProvider> Context { get; init; } = [];
 
         /// <summary>Who asks a person to approve a call; null runs no call that needs approval.</summary>
