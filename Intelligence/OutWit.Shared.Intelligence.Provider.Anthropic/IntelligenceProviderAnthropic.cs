@@ -64,7 +64,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         private const string MODELS_LABEL = "models";
 
-        private static readonly Dictionary<string, string> BINDING_HEADERS = new() { ["anthropic-beta"] = ThinkingPolicyAnthropic.BINDING_BETA };
+        private const string BETA_HEADER = "anthropic-beta";
 
         private static readonly string[] KNOWN_STOPS = ["end_turn", "max_tokens", "refusal", "tool_use", "pause_turn", "stop_sequence", "model_context_window_exceeded"];
 
@@ -204,24 +204,39 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         }
 
         // A conversation's turn sent, and once more when the service would not take back the thinking in its messages: with
-        // the word to drop it, or, where thinking is off and that word is refused, with none.
+        // the word to drop it, or, where thinking is off and that word is refused, with none. A summary it would not take back
+        // goes as text, and the thinking, which came after the summary it signed, not at all.
         private async Task<(T Answer, bool IsDropped)> AskAsync<T>(IntelligenceConversationRequest request, string model, MessageCreateParams parameters,
             IAnthropicClient client, Func<IAnthropicClient, MessageCreateParams, Task<T>> call)
         {
+            var betas = ConversationWireAnthropic.Betas(request, model);
+            var isSummary = false;
             try
             {
-                return (await call(client, parameters).ConfigureAwait(false), false);
+                return (await call(With(client, betas), parameters).ConfigureAwait(false), false);
             }
             catch (Exception exception) when (FailureAnthropic.IsThinkingRefused(exception))
             {
                 m_logger.LogWarning("Claude did not take back its earlier thinking: something before it in the conversation changed; the turn is asked again without it");
             }
+            catch (Exception exception) when (betas.Count > 0 && !request.IsCompaction && FailureAnthropic.IsSummaryRefused(exception))
+            {
+                isSummary = true;
+                m_logger.LogWarning("Claude did not take back its summary of the conversation; the turn is asked again with the summary as text");
+            }
 
-            if (ThinkingPolicyAnthropic.Dropping(parameters) is { } dropping)
-                return (await call(client.WithOptions(options => options with { ExtraHeaders = BINDING_HEADERS }), dropping).ConfigureAwait(false), true);
+            if (!isSummary && ThinkingPolicyAnthropic.Dropping(parameters) is { } dropping)
+                return (await call(With(client, [.. betas, ThinkingPolicyAnthropic.BINDING_BETA]), dropping).ConfigureAwait(false), true);
 
             var bare = ConversationWireAnthropic.Parameters(ConversationWireAnthropic.WithoutThinking(request), model, m_connection.IsPromptCached);
-            return (await call(client, bare).ConfigureAwait(false), true);
+            return (await call(With(client, request.IsCompaction ? betas : []), bare).ConfigureAwait(false), true);
+        }
+
+        private static IAnthropicClient With(IAnthropicClient client, IReadOnlyList<string> betas)
+        {
+            return betas.Count == 0
+                ? client
+                : client.WithOptions(options => options with { ExtraHeaders = new Dictionary<string, string> { [BETA_HEADER] = string.Join(',', betas) } });
         }
 
         // A stream read up to its first event: a refusal comes there, while the request can still be sent again.
@@ -470,8 +485,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         }
 
         /// <inheritdoc />
-        public async Task<IntelligenceModelInfo?> FindAsync(string modelId, CancellationToken cancellationToken = default)
+        public async Task<IntelligenceModelInfo?> FindAsync(string? modelId, CancellationToken cancellationToken = default)
         {
+            modelId = string.IsNullOrWhiteSpace(modelId) ? m_connection.ModelId.Trim() : modelId;
             if (!IntelligenceModelId.IsValid(modelId))
                 return null;
 

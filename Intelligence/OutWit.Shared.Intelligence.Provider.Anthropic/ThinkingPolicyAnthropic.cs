@@ -43,6 +43,14 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2"
         ];
 
+        // The models whose service sums up a conversation itself and signs what it wrote.
+        private static readonly string[] COMPACTION =
+        [
+            "claude-sonnet-4-6", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6",
+            "claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
+            "claude-mythos-preview", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2"
+        ];
+
         // The thinking the service would not take back is dropped, and the request answered without it.
         private static readonly JsonElement DROPPING =
             JsonDocument.Parse("""{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}}""").RootElement.Clone();
@@ -51,6 +59,11 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         /// The beta that lets a request say what becomes of thinking bound to another conversation.
         /// </summary>
         internal const string BINDING_BETA = "thinking-binding-controls-2026-08-01";
+
+        /// <summary>
+        /// The beta that sums up a conversation, needed again by every request that gives the summary back.
+        /// </summary>
+        internal const string COMPACTION_BETA = "compact-2026-09-04";
 
         private const int SNAPSHOT_DATE_LENGTH = 8;
 
@@ -105,6 +118,16 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         internal static bool TakesHostMessages(string model)
         {
             return Matches(model, HOST_MESSAGES);
+        }
+
+        /// <summary>
+        /// Whether a model's service sums up a conversation itself, and takes its summary back.
+        /// </summary>
+        /// <param name="model">The model the request is sent to.</param>
+        /// <returns>True when it does; a summary goes to any other as text.</returns>
+        internal static bool TakesCompaction(string model)
+        {
+            return Matches(model, COMPACTION);
         }
 
         /// <summary>

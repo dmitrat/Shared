@@ -132,6 +132,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
                     Is.EqualTo(IntelligenceCapability.ImageToolResults));
                 Assert.That(Assert.ThrowsAsync<IntelligenceCapabilityException>(async () => await Provider(server, LOCAL).ConverseAsync(both))!.Capability,
                     Is.EqualTo(IntelligenceCapability.StructuredOutputWithTools));
+                Assert.That(Assert.ThrowsAsync<IntelligenceCapabilityException>(async () => await Provider(server, LOCAL).ConverseAsync(
+                    new IntelligenceConversationRequest { Messages = [IntelligenceMessage.User("Hi")], MaximumOutputTokens = 10, IsCompaction = true }))!.Capability,
+                    Is.EqualTo(IntelligenceCapability.Compaction));
                 Assert.That(server.Calls, Is.Zero);
             });
         }

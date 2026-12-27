@@ -35,6 +35,9 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private const string FROM_HOST = "The application says this, not the person:\n";
 
+        // Said last, the state alone reads as something to answer.
+        private const string TOLD_AGAIN = "\nThe application told its state again, and asks nothing: go on with what the person asked.";
+
         private const string NOT_TAKEN = "The application did not take this answer, and the person was not given it. Answer their question again. What was wrong: ";
 
         #endregion
@@ -45,6 +48,7 @@ namespace OutWit.Shared.Intelligence.Agent
         private readonly IntelligenceAgentOffer m_offer;
         private readonly IIntelligenceToolDispatcher m_dispatcher;
         private readonly IntelligenceAgentOperations m_operations;
+        private readonly IntelligenceAgentRoom m_room;
         private readonly ILogger? m_logger;
         private readonly string m_sessionId;
         private readonly IntelligenceAgentHistory m_conversation;
@@ -65,7 +69,7 @@ namespace OutWit.Shared.Intelligence.Agent
         #region Constructors
 
         public IntelligenceAgentTurn(IntelligenceAgentSessionOptions options, IntelligenceAgentOffer offer, IIntelligenceToolDispatcher dispatcher,
-            IntelligenceAgentOperations operations, ILogger? logger, string sessionId, IntelligenceAgentHistory history, IntelligenceAgentWords words,
+            IntelligenceAgentOperations operations, IntelligenceAgentRoom room, ILogger? logger, string sessionId, IntelligenceAgentHistory history, IntelligenceAgentWords words,
             IntelligenceAgentQueue queue, ChannelWriter<IntelligenceAgentEvent> writer)
         {
             m_words = words;
@@ -74,6 +78,7 @@ namespace OutWit.Shared.Intelligence.Agent
             m_offer = offer;
             m_dispatcher = dispatcher;
             m_operations = operations;
+            m_room = room;
             m_logger = logger;
             m_sessionId = sessionId;
             m_conversation = history;
@@ -91,7 +96,8 @@ namespace OutWit.Shared.Intelligence.Agent
         /// </summary>
         /// <param name="token">The turn's own: cancelled by the session, the caller or a reader that left.</param>
         /// <param name="caller">The caller's: telling a cancellation from a timeout.</param>
-        /// <returns>The history the turn leaves; null when the model never answered, and the history stays as it was.</returns>
+        /// <returns>The history the turn leaves; null when the model never answered, and the history stays as it was. A summary
+        /// made for a turn that was then not answered is left all the same: it was paid for, and the next turn needs it too.</returns>
         public async Task<IntelligenceAgentHistory?> RunAsync(CancellationToken token, CancellationToken caller)
         {
             PausableClock? clock = null;
@@ -104,7 +110,9 @@ namespace OutWit.Shared.Intelligence.Agent
                     var questions = m_options.Questions is { } broker ? new IntelligenceAgentQuestions(broker, m_sessionId, clock, m_events, m_logger) : null;
                     m_calls = new IntelligenceAgentCalls(m_options, m_offer, m_dispatcher, m_operations, m_sessionId, clock, m_events, questions);
                     m_events.Tell(IntelligenceAgentEventKind.TurnStarted);
-                    ending = await LoopAsync(new IntelligenceAgentModel(m_options, clock, m_events), m_calls, clock.Token).ConfigureAwait(false);
+                    var model = new IntelligenceAgentModel(m_options, clock, m_events);
+                    ending = await LoopAsync(model, new IntelligenceAgentCompactor(m_options, m_room, m_conversation, model, m_events, clock, Request, m_logger), m_calls, clock.Token)
+                        .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (clock is { IsSpent: true })
                 {
@@ -140,11 +148,14 @@ namespace OutWit.Shared.Intelligence.Agent
                 m_events.Complete();
             }
 
-            return m_isAnswered ? m_conversation : null;
+            return m_history.Count > m_before ? m_conversation : null;
         }
 
-        private async Task<IntelligenceAgentEnding> LoopAsync(IntelligenceAgentModel model, IntelligenceAgentCalls runner, CancellationToken token)
+        private async Task<IntelligenceAgentEnding> LoopAsync(IntelligenceAgentModel model, IntelligenceAgentCompactor compactor, IntelligenceAgentCalls runner, CancellationToken token)
         {
+            // Before the turn says anything: what it says of the application's state follows from what the model still reads.
+            await compactor.CompactAsync(m_history.Count, IntelligenceAgentSize.Of(m_words.Message()), isFull: false, token).ConfigureAwait(false);
+            var start = m_history.Count;
             m_history.Add(await MessageAsync(m_words, token).ConfigureAwait(false));
             for (var round = 1; ; round++)
             {
@@ -153,11 +164,24 @@ namespace OutWit.Shared.Intelligence.Agent
 
                 token.ThrowIfCancellationRequested();
                 await AddAsync(token).ConfigureAwait(false);
+                if (round > 1 && await compactor.CompactAsync(start, 0, isFull: false, token).ConfigureAwait(false))
+                    await TellAsync(token).ConfigureAwait(false);
+
                 m_events.Tell(IntelligenceAgentEventKind.ModelRequestStarted);
-                var response = await model.AskAsync(m_conversation, Request, token).ConfigureAwait(false);
+                var response = await AskAsync(model, compactor, start, token).ConfigureAwait(false);
                 m_events.Spent(response.Usage);
                 if (response.IsContinuationDropped)
                     LetGo();
+
+                if (response.Stop == IntelligenceConversationStopKind.ContextFull && await compactor.CompactAsync(start, 0, isFull: true, token).ConfigureAwait(false))
+                {
+                    // The answer met the end of the context: what came of it is let go, and it is given again from the summary.
+                    if (response.Message.Text.Length > 0)
+                        m_events.Tell(IntelligenceAgentEventKind.AnswerReplaced);
+
+                    await TellAsync(token).ConfigureAwait(false);
+                    continue;
+                }
 
                 // An answer with nothing in it (its whole budget spent on thinking, a call cut off) is not kept: no
                 // provider takes an empty message back.
@@ -167,6 +191,8 @@ namespace OutWit.Shared.Intelligence.Agent
                     m_history.Add(response.Message);
                     m_isAnswered = true;
                 }
+
+                m_conversation.Measured(response.Usage);
 
                 // Some servers end a message of calls as complete: its calls are run all the same.
                 var calls = response.Message.ToolCalls;
@@ -191,13 +217,47 @@ namespace OutWit.Shared.Intelligence.Agent
             }
         }
 
-        private IntelligenceConversationRequest Request(IntelligenceCapabilities capabilities)
+        // A request the service refused as too long is asked again from a summary, where the host wants one made, while there
+        // is more to sum up.
+        private async Task<IntelligenceConversationResponse> AskAsync(IntelligenceAgentModel model, IntelligenceAgentCompactor compactor, int start, CancellationToken token)
+        {
+            while (true)
+            {
+                try
+                {
+                    return await model.AskAsync(m_conversation, Told, token).ConfigureAwait(false);
+                }
+                catch (IntelligenceTransportException exception) when (exception.IsContextFull && m_options.Compaction is not null)
+                {
+                    if (!await compactor.CompactAsync(start, 0, isFull: true, token).ConfigureAwait(false))
+                        throw;
+                }
+
+                await TellAsync(token).ConfigureAwait(false);
+            }
+
+            IntelligenceConversationRequest Told(IntelligenceCapabilities capabilities)
+            {
+                return Request(m_conversation.Told(capabilities));
+            }
+        }
+
+        // What of the application's state was told only in turns that were summed up is told again.
+        private async Task TellAsync(CancellationToken token)
+        {
+            var (said, _) = await m_conversation.State
+                .ReadAsync(m_options.Context, m_sessionId, m_options.Budget.MaximumContextCharacters, m_logger, token).ConfigureAwait(false);
+            if (said?.ContextMark is not null)
+                m_history.Add(new IntelligenceMessage { Role = IntelligenceRole.User, Parts = [said, new IntelligenceTextPart(TOLD_AGAIN) { IsContext = true }] });
+        }
+
+        private IntelligenceConversationRequest Request(IReadOnlyList<IntelligenceMessage> messages)
         {
             var instructions = string.IsNullOrWhiteSpace(m_options.Instructions) ? DATA_RULE : m_options.Instructions.TrimEnd() + "\n\n" + DATA_RULE;
 
             return new IntelligenceConversationRequest
             {
-                Label = m_options.Label, Instructions = instructions, Messages = m_conversation.Told(capabilities), Tools = m_offer.Tools,
+                Label = m_options.Label, Instructions = instructions, Messages = messages, Tools = m_offer.Tools,
                 ToolChoice = m_offer.Tools.Count == 0 ? IntelligenceToolChoice.NONE : IntelligenceToolChoice.AUTO,
                 MaximumOutputTokens = m_options.Budget.MaximumOutputTokens, ModelId = m_options.ModelId, Reasoning = m_options.Reasoning,
                 CorrelationId = m_events.TurnId
@@ -363,12 +423,12 @@ namespace OutWit.Shared.Intelligence.Agent
             });
         }
 
-        // The history the turn leaves: a turn the model never answered leaves nothing (the next one starts as this one
-        // did); calls the model made and the turn did not answer are answered with what is known of each.
+        // The history the turn leaves: a turn the model never answered leaves nothing but a summary made for it (the next one
+        // starts as this one did); calls the model made and the turn did not answer are answered with what is known of each.
         private void Close()
         {
             if (!m_isAnswered)
-                m_history.RemoveRange(m_before, m_history.Count - m_before);
+                m_conversation.TakeBack(m_before);
             else if (m_history[^1] is { Role: IntelligenceRole.Assistant } last && last.ToolCalls.Count > 0 && m_calls is not null)
                 m_history.Add(m_calls.Close(last.ToolCalls));
         }

@@ -137,6 +137,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     Add(events, m_assembler.CallStarted(id, ConversationWireAnthropic.String(block, "name") ?? string.Empty));
                     break;
 
+                case "compaction" when ConversationWireAnthropic.String(block, "content") is { Length: > 0 } summary:
+                    // It comes whole, with no fragment after.
+                    m_kept.Add(ConversationWireAnthropic.Kept(m_assembler.Break(), JsonNode.Parse(block.GetRawText())));
+                    Add(events, m_assembler.Text(summary));
+                    break;
+
                 case "thinking" or "redacted_thinking":
                     // Text after a thinking block is a part of its own, so the block goes back between the two.
                     if (JsonNode.Parse(block.GetRawText()) is JsonObject thinking)
@@ -204,7 +210,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             // Every input token, those read from the cache and those written to it included, as every provider counts them.
             var read = Count(usage, "cache_read_input_tokens");
             var input = Count(usage, "input_tokens") is { } fresh ? (int?)Math.Min((long)fresh + (read ?? 0) + (Count(usage, "cache_creation_input_tokens") ?? 0), int.MaxValue) : null;
-            return new IntelligenceUsage { InputTokens = input, OutputTokens = Count(usage, "output_tokens"), CachedInputTokens = read };
+            var spent = ConversationWireAnthropic.Compacted(usage);
+            return new IntelligenceUsage
+            {
+                InputTokens = input is { } asked ? (int)Math.Min(asked + spent.Input, int.MaxValue) : null,
+                OutputTokens = Count(usage, "output_tokens") is { } answered ? (int)Math.Min(answered + spent.Output, int.MaxValue) : null, CachedInputTokens = read
+            };
         }
 
         private static int? Count(JsonElement usage, string name)

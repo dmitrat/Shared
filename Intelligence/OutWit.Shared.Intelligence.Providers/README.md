@@ -95,6 +95,9 @@ var messages = IntelligenceMessageJson.Read(text, images);
 ```
 
 The text holds the conversation as it was, the application's state with it: keep it where such data may be kept.
+A summary of earlier messages is a message too: `IntelligenceMessage.SummaryTo` names the last one it sums up, which stay
+where they are (`OutWit.Shared.Intelligence.Agent` makes such summaries and reads them).
+
 `IntelligenceConversationCheck.HistoryProblem` says what is wrong with a kept history before anything is sent.
 
 ## The models of a service (3.3.0)
@@ -103,7 +106,7 @@ A provider that can say which models its service has implements `IIntelligenceMo
 `ListAsync` gives an `IntelligenceModelList`: the models (`IntelligenceModelInfo`: id, name, context, output limit,
 capabilities, size, whether it is loaded, whether the server passes it on to another service; what the service does not say is null or `Unknown`), or why there are none
 (`Error` with the status, or `IsUnreadable`). A failure is a result and not an exception, since it is what a settings
-page shows; it costs no tokens, so it is also the check of a connection, and needs no model chosen. `FindAsync` gives one.
+page shows; it costs no tokens, so it is also the check of a connection, and needs no model chosen. `FindAsync` gives one, and without a name the connection's.
 
 `IntelligenceDescriptor.IsHosted` says whether what is sent leaves this machine and its network (`IntelligenceAddress`
 reads it from the base URL: a private or link-local address, a name without dots, `.local`, `.internal`, `.home.arpa` and the like
@@ -112,8 +115,19 @@ stay). When in doubt it is true. It reads the address as written and resolves no
 ## A server that loads its models itself (3.3.0)
 
 `IntelligenceConnection.ContextTokens` and `KeepLoaded` say with how much context such a server loads the model and how
-long it keeps it; services whose models are always there are not told. A stream may begin with `ModelLoading`
+long it keeps it; services whose models are always there are not told. `IntelligenceModelInfo.GivenContextTokens` says how
+much of a model's context a request over the connection gets. A stream may begin with `ModelLoading`
 (`IntelligenceStreamEventKind`): the answer comes once the model is loaded, which may take minutes.
+
+## A summary made by the service (3.3.0)
+
+`IntelligenceConversationRequest.IsCompaction` asks for a summary of the messages instead of an answer, with the words of
+`CompactionInstructions` where the host has its own. Its text is the response's text, and what the service wants back in
+the messages' place is its `Continuation`: a message with both and `SummaryTo` set, first in a later request, stands for
+what it sums up, and is sent as text to a service that did not make it. Only an endpoint with
+`IntelligenceCapability.Compaction` takes such a request; the others refuse it before anything is sent.
+
+## What a provider does not do
 
 A provider carries the conversation and nothing else: it runs no tool, keeps no history and decides nothing. A request that
 asks what the endpoint cannot do (an image in a tool's answer to OpenAI-compatible servers, a final schema with tools) is

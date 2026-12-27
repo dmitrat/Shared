@@ -96,6 +96,18 @@ namespace OutWit.Shared.Intelligence.Agent.Model
         /// Words said while the turn ran reach the model: the event carries them. The answer said before them, if one was,
         /// stays; the model's next words answer these.
         /// </summary>
-        WordsAdded
+        WordsAdded,
+
+        /// <summary>
+        /// The conversation no longer leaves room for an answer: its older turns are being summed up, which takes as long as an
+        /// answer does; the turn's clock stands meanwhile.
+        /// </summary>
+        HistoryCompacting,
+
+        /// <summary>
+        /// The older turns were summed up: the event's text is the summary the model goes on from. It is among the turn's
+        /// messages, at the end; the messages it sums up stay in the conversation.
+        /// </summary>
+        HistoryCompacted
     }
 }

@@ -20,9 +20,9 @@ namespace OutWit.Shared.Intelligence.Providers.Interfaces
         /// <summary>
         /// One model.
         /// </summary>
-        /// <param name="modelId">The model's id.</param>
+        /// <param name="modelId">The model's id; null or empty for the connection's.</param>
         /// <param name="cancellationToken">Cancels the request.</param>
         /// <returns>The model; null when the service does not know it, or could not be asked.</returns>
-        Task<IntelligenceModelInfo?> FindAsync(string modelId, CancellationToken cancellationToken = default);
+        Task<IntelligenceModelInfo?> FindAsync(string? modelId, CancellationToken cancellationToken = default);
     }
 }

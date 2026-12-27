@@ -49,6 +49,30 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         }
 
         [Test]
+        public void ASummaryIsAskedOfAConversationThatMayEndWithTheModelTest()
+        {
+            var request = Turn(IntelligenceMessage.User("Hi"), Saying("Hello."));
+            request.IsCompaction = true;
+            var open = Turn(IntelligenceMessage.User("Hi"), Calling("c1"));
+            open.IsCompaction = true;
+            var forced = request.Clone();
+            forced.ToolChoice = IntelligenceToolChoice.REQUIRED;
+            var held = request.Clone();
+            held.AnswerSchema = """{"type":"object"}""";
+            var said = Turn(IntelligenceMessage.User("Hi"), Saying("Hello."), IntelligenceMessage.User("Well?"));
+            said.Messages[1].SummaryTo = "m1";
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(IntelligenceConversationCheck.Problem(request, 1000), Is.Null);
+                Assert.That(IntelligenceConversationCheck.Problem(open, 1000), Is.EqualTo("the conversation leaves the call 'c1' unanswered"));
+                Assert.That(IntelligenceConversationCheck.Problem(forced, 1000), Does.StartWith("a summary is asked for with a schema of the answer"));
+                Assert.That(IntelligenceConversationCheck.Problem(held, 1000), Does.StartWith("a summary is asked for with a schema of the answer"));
+                Assert.That(IntelligenceConversationCheck.Problem(said, 1000), Is.EqualTo("message 2 is a summary, and stands in the person's place"));
+            });
+        }
+
+        [Test]
         public void ToolsAndTheChoiceOfThemAreHeldToWhatIsDeclaredTest()
         {
             var twice = Turn(IntelligenceMessage.User("Hi"));

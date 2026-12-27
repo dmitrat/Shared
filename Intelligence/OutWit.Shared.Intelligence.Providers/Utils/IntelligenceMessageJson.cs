@@ -76,6 +76,8 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
 
         private const string IS_ERROR = "isError";
 
+        private const string SUMMARY_TO = "summaryTo";
+
         #endregion
 
         #region Functions
@@ -170,6 +172,8 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
                 writer.WriteBoolean(IS_WITHDRAWN, true);
             if (message.IsFromHost)
                 writer.WriteBoolean(IS_FROM_HOST, true);
+            if (message.SummaryTo is not null)
+                writer.WriteString(SUMMARY_TO, message.SummaryTo);
 
             writer.WriteEndObject();
         }
@@ -251,7 +255,8 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
             var read = new IntelligenceMessage
             {
                 Role = role, Parts = Parts(parts, attachments), Continuation = String(message, CONTINUATION), ContinuationProvider = String(message, CONTINUATION_PROVIDER),
-                IsWithdrawn = Boolean(message, IS_WITHDRAWN), IsFromHost = Boolean(message, IS_FROM_HOST)
+                IsWithdrawn = Boolean(message, IS_WITHDRAWN), IsFromHost = Boolean(message, IS_FROM_HOST),
+                SummaryTo = String(message, SUMMARY_TO)
             };
             if (String(message, ID) is { Length: > 0 } id)
                 read.Id = id;

@@ -166,6 +166,31 @@ namespace OutWit.Shared.Intelligence.Provider.Ollama.Tests
             Assert.That(server.Paths.Count(path => path == "/api/show"), Is.EqualTo(1));
         }
 
+        [TestCase(8192, """{"models":[{"name":"gemma4:12b","context_length":4096}]}""", 8192)]
+        [TestCase(null, """{"models":[{"name":"gemma4:12b","context_length":4096}]}""", 4096)]
+        [TestCase(null, """{"models":[]}""", null)]
+        public async Task WhatARequestGetsOfTheContextIsSaidTest(int? asked, string loaded, int? given)
+        {
+            var server = new OllamaServerFixture { Loaded = (HttpStatusCode.OK, loaded) };
+
+            var found = (await server.Provider(new IntelligenceConnection { ModelId = "gemma4:12b", ContextTokens = asked, MaximumRetries = 0 }).FindAsync(null))!;
+
+            Assert.That((found.Id, found.ContextTokens, found.GivenContextTokens), Is.EqualTo(("gemma4:12b", (int?)262144, given)), "the connection's model, and what the connection gets of it");
+        }
+
+        [Test]
+        public void ASummaryOfTheServicesOwnIsNotAskedForTest()
+        {
+            var server = new OllamaServerFixture();
+            var request = ConversationTests.Turn();
+            request.IsCompaction = true;
+
+            var error = Assert.ThrowsAsync<IntelligenceCapabilityException>(async () => await server.Provider().ConverseAsync(request));
+
+            Assert.That(error!.Capability, Is.EqualTo(IntelligenceCapability.Compaction));
+            Assert.That(server.Chats, Is.Empty);
+        }
+
         [Test]
         public async Task AServerThatDoesNotListSaysWhyTest()
         {

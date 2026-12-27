@@ -48,6 +48,11 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// <summary>
         /// Images in the answers of tools.
         /// </summary>
-        ImageToolResults
+        ImageToolResults,
+
+        /// <summary>
+        /// Summing up a conversation's messages itself, for a later request to go on from.
+        /// </summary>
+        Compaction
     }
 }

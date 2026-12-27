@@ -28,6 +28,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         private const string NOT_FOUND = "not_found_error";
 
+        // Every refusal of a summary names the block's type, or its member.
+        private const string COMPACTION = "compaction";
+
         #endregion
 
         #region Functions
@@ -84,6 +87,17 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         {
             return exception is AnthropicApiException { StatusCode: HttpStatusCode.BadRequest } api &&
                    api.ResponseBody?.Contains(BOUND, StringComparison.OrdinalIgnoreCase) == true;
+        }
+
+        /// <summary>
+        /// Whether the service refused a request for the summary in it: one it did not sign, or takes back no more.
+        /// </summary>
+        /// <param name="exception">The SDK's exception.</param>
+        /// <returns>True when the refusal is about a summary.</returns>
+        public static bool IsSummaryRefused(Exception exception)
+        {
+            return exception is AnthropicApiException { StatusCode: HttpStatusCode.BadRequest } api &&
+                   api.ResponseBody?.Contains(COMPACTION, StringComparison.OrdinalIgnoreCase) == true;
         }
 
         // The request does not fit: the model's context, or the most bytes the service takes.

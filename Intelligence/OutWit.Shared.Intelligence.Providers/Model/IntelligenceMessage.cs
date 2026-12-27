@@ -45,6 +45,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             return modelBase is IntelligenceMessage other && string.Equals(Id, other.Id, StringComparison.Ordinal) && Role == other.Role &&
                    string.Equals(Continuation, other.Continuation, StringComparison.Ordinal) &&
                    string.Equals(ContinuationProvider, other.ContinuationProvider, StringComparison.Ordinal) && IsWithdrawn == other.IsWithdrawn && IsFromHost == other.IsFromHost &&
+                   string.Equals(SummaryTo, other.SummaryTo, StringComparison.Ordinal) &&
                    Parts.Count == other.Parts.Count && Parts.Zip(other.Parts).All(pair => pair.First.Is(pair.Second, tolerance));
         }
 
@@ -54,7 +55,8 @@ namespace OutWit.Shared.Intelligence.Providers.Model
             return new IntelligenceMessage
             {
                 Id = Id, Role = Role, Parts = Parts.Select(part => (IntelligencePart)part.Clone()).ToList(),
-                Continuation = Continuation, ContinuationProvider = ContinuationProvider, IsWithdrawn = IsWithdrawn, IsFromHost = IsFromHost
+                Continuation = Continuation, ContinuationProvider = ContinuationProvider, IsWithdrawn = IsWithdrawn, IsFromHost = IsFromHost,
+                SummaryTo = SummaryTo
             };
         }
 
@@ -98,6 +100,12 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// right; one whose service has a place for the application's words puts them there.
         /// </summary>
         public bool IsFromHost { get; set; }
+
+        /// <summary>
+        /// For a summary: the id of the last message it sums up. The model is told the summary in the place of that message and
+        /// all before it; the messages themselves stay in the conversation. Null for every other message.
+        /// </summary>
+        public string? SummaryTo { get; set; }
 
         /// <summary>
         /// The tool calls of the message, in order.

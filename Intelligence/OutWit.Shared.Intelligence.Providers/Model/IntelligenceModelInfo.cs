@@ -16,7 +16,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         public override bool Is(ModelBase modelBase, double tolerance = DEFAULT_TOLERANCE)
         {
             return modelBase is IntelligenceModelInfo other && string.Equals(Id, other.Id, StringComparison.Ordinal) &&
-                   string.Equals(DisplayName, other.DisplayName, StringComparison.Ordinal) && ContextTokens == other.ContextTokens &&
+                   string.Equals(DisplayName, other.DisplayName, StringComparison.Ordinal) && ContextTokens == other.ContextTokens && GivenContextTokens == other.GivenContextTokens &&
                    MaximumOutputTokens == other.MaximumOutputTokens && Capabilities.Is(other.Capabilities, tolerance) && SizeBytes == other.SizeBytes &&
                    IsLoaded == other.IsLoaded && IsRemote == other.IsRemote;
         }
@@ -26,7 +26,7 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         {
             return new IntelligenceModelInfo
             {
-                Id = Id, DisplayName = DisplayName, ContextTokens = ContextTokens, MaximumOutputTokens = MaximumOutputTokens,
+                Id = Id, DisplayName = DisplayName, ContextTokens = ContextTokens, GivenContextTokens = GivenContextTokens, MaximumOutputTokens = MaximumOutputTokens,
                 Capabilities = Capabilities.Clone(), SizeBytes = SizeBytes, IsLoaded = IsLoaded, IsRemote = IsRemote
             };
         }
@@ -50,6 +50,12 @@ namespace OutWit.Shared.Intelligence.Providers.Model
         /// (<see cref="IntelligenceConnection.ContextTokens"/>).
         /// </summary>
         public int? ContextTokens { get; init; }
+
+        /// <summary>
+        /// The most tokens a request over this connection gets, where a server loads its models itself: what the connection asks
+        /// for, or what the model is loaded with now. Null when nothing says so.
+        /// </summary>
+        public int? GivenContextTokens { get; init; }
 
         /// <summary>
         /// The most tokens an answer may have.

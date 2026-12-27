@@ -20,6 +20,11 @@ Everything is added; nothing needs to be rewritten. What a host may notice:
 - **An image in a tool's answer reaches the model.** Before, the agent sent an empty text in its place, and a conversation
   taken over with one said to OpenAI's models only that it was not shown. `IntelligenceToolImagePart`,
   `IntelligenceToolHandlerResult`, `IntelligenceImagePart.Description` and four limits of the budget are new.
+- **A long conversation can be summed up.** `IntelligenceAgentSessionOptions.Compaction` is null unless a host sets it, and
+  then a turn may tell `HistoryCompacting` and `HistoryCompacted`, and its `Messages` may hold a summary
+  (`IntelligenceMessage.SummaryTo`): store it like the others, and do not show it as a person's words (`Words` is empty).
+  `IntelligenceCapability.Compaction`, `IntelligenceConversationRequest.IsCompaction` and
+  `IntelligenceModelInfo.GivenContextTokens` are new.
 - `RunTurnAsync(new("..."))` no longer says which turn it means: name `IntelligenceUserTurn`.
 - A null turn is refused by `RunTurnAsync` itself, not by the first event asked of it.
 - **Ollama has a provider of its own**, `OutWit.Shared.Intelligence.Provider.Ollama` (key `ollama`). A connection to it
@@ -164,6 +169,7 @@ Every public type and where it lives in 3.x:
 | `IIntelligenceContextProvider` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IIntelligenceQuestionBroker` | `OutWit.Shared.Intelligence.Agent.Interfaces` |
 | `IntelligenceAgentBudget` | `OutWit.Shared.Intelligence.Agent.Model` |
+| `IntelligenceAgentCompaction` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentEvent` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentEventKind` | `OutWit.Shared.Intelligence.Agent.Model` |
 | `IntelligenceAgentSessionOptions` | `OutWit.Shared.Intelligence.Agent.Model` |

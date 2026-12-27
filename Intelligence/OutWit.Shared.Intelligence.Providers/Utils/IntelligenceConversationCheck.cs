@@ -40,7 +40,10 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
             if (!string.IsNullOrWhiteSpace(request.AnswerSchema) && !IsWholeArguments(request.AnswerSchema))
                 return "the answer's schema is not a JSON object";
 
-            return WhyNotTools(request) ?? WhyNotMessages(request.Messages, isKept: false);
+            if (request.IsCompaction && (!string.IsNullOrWhiteSpace(request.AnswerSchema) || request.ToolChoice?.Kind is IntelligenceToolChoiceKind.Required or IntelligenceToolChoiceKind.Specific))
+                return "a summary is asked for with a schema of the answer, or with a tool the model must call";
+
+            return WhyNotTools(request) ?? WhyNotMessages(request.Messages, isKept: false, request.IsCompaction);
         }
 
         /// <summary>
@@ -54,7 +57,7 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
             if (history is null)
                 return "there is no history";
 
-            return history.Count == 0 ? null : WhyNotMessages(history, isKept: true);
+            return history.Count == 0 ? null : WhyNotMessages(history, isKept: true, mayEndWithModel: true);
         }
 
         /// <summary>
@@ -106,7 +109,7 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
             return null;
         }
 
-        private static string? WhyNotMessages(IReadOnlyList<IntelligenceMessage> messages, bool isKept)
+        private static string? WhyNotMessages(IReadOnlyList<IntelligenceMessage> messages, bool isKept, bool mayEndWithModel)
         {
             var calls = new HashSet<string>(StringComparer.Ordinal);
             IReadOnlyList<IntelligenceToolCallPart> open = [];
@@ -122,6 +125,9 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
 
                 if (index == 0 && message.Role != IntelligenceRole.User)
                     return "a conversation begins with a person's message";
+
+                if (message.SummaryTo is not null && message.Role != IntelligenceRole.User)
+                    return $"{at} is a summary, and stands in the person's place";
 
                 if (open.Count > 0 && message.Role != IntelligenceRole.Tool)
                     return $"{at} comes before the tools answered the calls of the message before it";
@@ -163,7 +169,7 @@ namespace OutWit.Shared.Intelligence.Providers.Utils
 
             // The model's message last is a prefill, which not every model takes: the model is asked after a person or
             // the tools.
-            if (!isKept && messages[^1].Role == IntelligenceRole.Assistant)
+            if (!mayEndWithModel && messages[^1].Role == IntelligenceRole.Assistant)
                 return "a conversation ends with a person's message or the tools' answers, not the model's";
 
             return null;

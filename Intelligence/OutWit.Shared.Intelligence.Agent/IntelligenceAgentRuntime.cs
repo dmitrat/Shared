@@ -82,6 +82,9 @@ namespace OutWit.Shared.Intelligence.Agent
             if (WhyNot(options.Budget) is { } why)
                 throw new ArgumentOutOfRangeException(nameof(options), why);
 
+            if (options.Compaction is { } compaction && (compaction.AtTokens < 1 || compaction.KeepTurns < 0))
+                throw new ArgumentOutOfRangeException(nameof(options), "older turns are summed up past at least 1 token, and keep at least 0 of the last");
+
             if (IntelligenceConversationCheck.HistoryProblem(options.History) is { } problem)
                 throw new ArgumentException($"the history is not well formed: {problem}", nameof(options));
 

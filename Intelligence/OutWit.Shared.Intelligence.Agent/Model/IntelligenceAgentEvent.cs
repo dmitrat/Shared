@@ -103,7 +103,8 @@ namespace OutWit.Shared.Intelligence.Agent.Model
 
         /// <summary>
         /// The messages the turn added to the history, at its end: what a host that keeps the conversation keeps
-        /// (<c>IntelligenceMessageJson</c>). Empty for a turn the model never answered, which leaves the history as it was.
+        /// (<c>IntelligenceMessageJson</c>). Empty for a turn the model never answered, which leaves the history as
+        /// it was; but a summary made before it failed is kept.
         /// </summary>
         public IReadOnlyList<IntelligenceMessage> Messages { get; set; } = [];
 

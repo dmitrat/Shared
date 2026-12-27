@@ -29,7 +29,8 @@ namespace OutWit.Shared.Intelligence.Agent.Model
                    Context.Count == other.Context.Count && Context.Zip(other.Context).All(pair => ReferenceEquals(pair.First, pair.Second)) &&
                    ReferenceEquals(Approvals, other.Approvals) && ReferenceEquals(Questions, other.Questions) && string.Equals(Principal, other.Principal, StringComparison.Ordinal) &&
                    string.Equals(Origin, other.Origin, StringComparison.Ordinal) && string.Equals(Label, other.Label, StringComparison.Ordinal) &&
-                   ReferenceEquals(Review, other.Review) && string.Equals(SessionId, other.SessionId, StringComparison.Ordinal) &&
+                   ReferenceEquals(Review, other.Review) && (Compaction is null ? other.Compaction is null : other.Compaction is not null && Compaction.Is(other.Compaction, tolerance)) &&
+                   string.Equals(SessionId, other.SessionId, StringComparison.Ordinal) &&
                    History.Count == other.History.Count && History.Zip(other.History).All(pair => pair.First.Is(pair.Second, tolerance));
         }
 
@@ -40,7 +41,7 @@ namespace OutWit.Shared.Intelligence.Agent.Model
             {
                 Provider = Provider, ModelId = ModelId, Instructions = Instructions, Reasoning = Reasoning, Budget = Budget.Clone(), IsStreamed = IsStreamed,
                 Offers = Offers, Context = Context.ToArray(), Approvals = Approvals, Questions = Questions, Principal = Principal, Origin = Origin, Label = Label,
-                Review = Review, SessionId = SessionId, History = History.Select(message => message.Clone()).ToArray()
+                Review = Review, Compaction = Compaction?.Clone(), SessionId = SessionId, History = History.Select(message => message.Clone()).ToArray()
             };
         }
 
@@ -90,6 +91,12 @@ namespace OutWit.Shared.Intelligence.Agent.Model
 
         /// <summary>Who looks at the model's answer before a turn ends with it; null when no one does.</summary>
         public IIntelligenceAnswerReview? Review { get; init; }
+
+        /// <summary>
+        /// How older turns are summed up when the conversation no longer fits the model; null never does, and a turn that does not
+        /// fit ends as <see cref="IntelligenceTurnEnding.ContextFull"/>.
+        /// </summary>
+        public IntelligenceAgentCompaction? Compaction { get; init; }
 
         /// <summary>
         /// The conversation the session goes on from: the messages the turns of an earlier one handed out

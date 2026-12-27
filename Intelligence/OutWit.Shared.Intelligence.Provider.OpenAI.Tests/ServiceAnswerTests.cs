@@ -99,7 +99,8 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
         [Test]
         public async Task TheModelsAreNamesAndNothingMoreTest()
         {
-            var server = new ChatServerFixture().Then(HttpStatusCode.OK, """{"object":"list","data":[{"id":"qwen3"},{"id":"gemma4"},{"object":"model"}]}""");
+            const string LIST = """{"object":"list","data":[{"id":"qwen3"},{"id":"gemma4"},{"object":"model"}]}""";
+            var server = new ChatServerFixture().Then(HttpStatusCode.OK, LIST);
             var provider = Provider(server, LOCAL, string.Empty);
 
             var list = await provider.ListAsync();
@@ -113,6 +114,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
                 Assert.That(found!.ContextTokens, Is.Null);
             });
             Assert.That(await provider.FindAsync("none"), Is.Null);
+            Assert.That((await Provider(new ChatServerFixture().Then(HttpStatusCode.OK, LIST), LOCAL, "gemma4").FindAsync(null))!.Id, Is.EqualTo("gemma4"), "with no name it is the connection's");
         }
 
         [Test]

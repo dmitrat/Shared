@@ -28,6 +28,9 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
         private const string CONTENT = "content";
 
+        // The service's summary of the messages before it: its text, signed. It goes back as it came, first of all.
+        private const string COMPACTION = "compaction";
+
         // What asks the service to keep all that comes before it, and it, for a next request that begins the same.
         private const string CACHE_CONTROL = "cache_control";
 
@@ -47,7 +50,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         /// <param name="model">The model it goes to.</param>
         /// <param name="isCached">Whether the service is asked to keep what the next request begins with.</param>
         /// <returns>The parameters.</returns>
-        /// <exception cref="IntelligenceCapabilityException">A final schema with tools.</exception>
+        /// <exception cref="IntelligenceCapabilityException">A final schema with tools, or a summary of a model that makes none.</exception>
         public static MessageCreateParams Parameters(IntelligenceConversationRequest request, string model, bool isCached)
         {
             if (!string.IsNullOrWhiteSpace(request.AnswerSchema) && request.Tools.Count > 0)
@@ -58,7 +61,11 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
             if (choice.Kind is IntelligenceToolChoiceKind.Required or IntelligenceToolChoiceKind.Specific && !ThinkingPolicyAnthropic.TakesForcedChoice(model))
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.ToolChoice);
 
-            var turns = Turns(request.Messages, ThinkingPolicyAnthropic.TakesHostMessages(model));
+            if (request.IsCompaction && !ThinkingPolicyAnthropic.TakesCompaction(model))
+                throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.Compaction);
+
+            var summary = Summary(request, model);
+            var turns = Turns(summary is null ? request.Messages : request.Messages.Skip(1).ToList(), ThinkingPolicyAnthropic.TakesHostMessages(model));
             var tools = request.Tools
                 .Select(tool => new JsonObject { ["name"] = tool.Name, ["description"] = tool.Description, ["input_schema"] = JsonNode.Parse(tool.InputSchema) }).ToList();
             var hasInstructions = !string.IsNullOrEmpty(request.Instructions);
@@ -71,7 +78,12 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
                 foreach (var turn in turns.Where(turn => turn["role"]?.GetValue<string>() == "user").TakeLast(MARKED_TURNS))
                     Mark((turn[CONTENT] as JsonArray)?.LastOrDefault() as JsonObject);
+
+                Mark(summary);
             }
+
+            if (summary is not null)
+                turns.Insert(0, new JsonObject { ["role"] = "assistant", [CONTENT] = new JsonArray(summary) });
 
             var parameters = new MessageCreateParams
             {
@@ -90,11 +102,34 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 parameters = parameters with { OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = IntelligenceProviderAnthropic.Schema(request.AnswerSchema) } } };
 
             // Claude's API takes no sampling parameters: the request's temperature and seed are not sent.
-            return ThinkingPolicyAnthropic.Apply(parameters, model, request.Reasoning);
+            parameters = ThinkingPolicyAnthropic.Apply(parameters, model, request.Reasoning);
+            if (!request.IsCompaction)
+                return parameters;
+
+            var asked = new JsonObject { ["type"] = "summarize" };
+            if (!string.IsNullOrWhiteSpace(request.CompactionInstructions))
+                asked["instructions"] = request.CompactionInstructions;
+
+            // The SDK has no member for it yet.
+            var body = parameters.RawBodyData.ToDictionary(pair => pair.Key, pair => pair.Value);
+            body[COMPACTION] = Element(asked);
+            return MessageCreateParams.FromRawUnchecked(parameters.RawHeaderData, parameters.RawQueryData, body);
         }
 
         /// <summary>
-        /// A request without the thinking its messages carry: the words and the calls stay.
+        /// The betas a request needs.
+        /// </summary>
+        /// <param name="request">The request.</param>
+        /// <param name="model">The model it goes to.</param>
+        /// <returns>Their names; none for most.</returns>
+        public static IReadOnlyList<string> Betas(IntelligenceConversationRequest request, string model)
+        {
+            return request.IsCompaction || Summary(request, model) is not null ? [ThinkingPolicyAnthropic.COMPACTION_BETA] : [];
+        }
+
+        /// <summary>
+        /// A request without what its messages carry for Claude, its thinking and the summary it signed: the words and the calls
+        /// stay, and a summary goes as text.
         /// </summary>
         public static IntelligenceConversationRequest WithoutThinking(IntelligenceConversationRequest request)
         {
@@ -133,11 +168,17 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                     case "thinking" or "redacted_thinking":
                         thinking.Add(Kept(parts.Count, JsonNode.Parse(json.GetRawText())));
                         break;
+
+                    case COMPACTION when String(json, CONTENT) is { Length: > 0 } summary:
+                        thinking.Add(Kept(parts.Count, JsonNode.Parse(json.GetRawText())));
+                        parts.Add(new IntelligenceTextPart(summary));
+                        break;
                 }
             }
 
             var stop = isBroken ? IntelligenceConversationStopKind.Incomplete : StopOf(message.StopReason?.Raw());
             var usage = message.Usage;
+            var spent = Compacted(message.RawData.TryGetValue("usage", out var counts) ? counts : default);
             return new IntelligenceConversationResponse
             {
                 Message = Assistant(parts, stop == IntelligenceConversationStopKind.Incomplete ? [] : thinking),
@@ -145,8 +186,8 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 ModelId = message.Model.Raw() ?? string.Empty,
                 Usage = new IntelligenceUsage
                 {
-                    InputTokens = Tokens(usage.InputTokens + (usage.CacheReadInputTokens ?? 0) + (usage.CacheCreationInputTokens ?? 0)),
-                    OutputTokens = Tokens(usage.OutputTokens), CachedInputTokens = usage.CacheReadInputTokens is { } cached ? Tokens(cached) : null
+                    InputTokens = Tokens(usage.InputTokens + (usage.CacheReadInputTokens ?? 0) + (usage.CacheCreationInputTokens ?? 0) + spent.Input),
+                    OutputTokens = Tokens(usage.OutputTokens + spent.Output), CachedInputTokens = usage.CacheReadInputTokens is { } cached ? Tokens(cached) : null
                 }
             };
         }
@@ -175,13 +216,33 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         }
 
         /// <summary>
+        /// What summing up a conversation took: the service counts it apart from the answer's tokens.
+        /// </summary>
+        /// <param name="usage">The answer's usage.</param>
+        /// <returns>The tokens read and written; zero where nothing was summed up.</returns>
+        public static (long Input, long Output) Compacted(JsonElement usage)
+        {
+            if (usage.ValueKind != JsonValueKind.Object || !usage.TryGetProperty("iterations", out var iterations) || iterations.ValueKind != JsonValueKind.Array)
+                return (0, 0);
+
+            var spent = iterations.EnumerateArray().Where(iteration => String(iteration, "type") == COMPACTION).ToList();
+            return (spent.Sum(iteration => Count(iteration, "input_tokens") + Count(iteration, "cache_read_input_tokens") + Count(iteration, "cache_creation_input_tokens")),
+                spent.Sum(iteration => Count(iteration, "output_tokens")));
+
+            static long Count(JsonElement holder, string name)
+            {
+                return holder.TryGetProperty(name, out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt64(out var tokens) && tokens > 0 ? tokens : 0;
+            }
+        }
+
+        /// <summary>
         /// Why the model stopped, from the service's stop reason.
         /// </summary>
         public static IntelligenceConversationStopKind StopOf(string? stop)
         {
             return stop switch
             {
-                "end_turn" or "stop_sequence" => IntelligenceConversationStopKind.Complete,
+                "end_turn" or "stop_sequence" or COMPACTION => IntelligenceConversationStopKind.Complete,
                 "tool_use" => IntelligenceConversationStopKind.ToolCalls,
                 "max_tokens" => IntelligenceConversationStopKind.OutputLimit,
                 "refusal" => IntelligenceConversationStopKind.Refused,
@@ -204,6 +265,17 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
         public static int? Tokens(long count)
         {
             return count is >= 0 and <= int.MaxValue ? (int)count : null;
+        }
+
+        // The summary the conversation goes on from, as the service signed it: where it stands first, and the model takes it.
+        private static JsonObject? Summary(IntelligenceConversationRequest request, string model)
+        {
+            if (request.Messages.Count == 0 || request.Messages[0] is not { SummaryTo: not null, ContinuationProvider: IntelligenceProviderAnthropic.PROVIDER_KEY } first ||
+                !ThinkingPolicyAnthropic.TakesCompaction(model))
+                return null;
+
+            return Thinking(first.Continuation).Select(kept => kept.Block).OfType<JsonObject>()
+                .FirstOrDefault(block => block["type"]?.GetValue<string>() == COMPACTION)?.DeepClone().AsObject();
         }
 
         // The messages as the API's turns: a person's message right after the tools' answers is one user turn with them,

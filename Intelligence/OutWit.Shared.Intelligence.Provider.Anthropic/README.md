@@ -65,12 +65,20 @@ under its beta header), or, for a request that turned thinking off, sends none o
 refusal is asked again.
 
 **The cache of what was already sent (3.3.0).** A conversation asks Claude to keep the tools with the instructions, and
-the messages so far, so its next request pays a fraction for them: at most three marks (`cache_control`), after the
+the messages so far, so its next request pays a fraction for them: at most four marks (`cache_control`), on a summary the conversation goes on from, after the
 instructions (or the last tool, without any) and on the last block of the last two user turns, the second being where the
 request before ended. Writing to the cache costs a quarter more than plain input, reading a tenth of it or less; a
 beginning shorter than the model's minimum is not kept, without an error. `IntelligenceConnection.IsPromptCached = false`
 asks for nothing to be kept, for a host whose conversations are one request long. `IntelligenceUsage.CachedInputTokens`
 says what was read. One-shot requests (`SendAsync`) are not marked.
+
+**A summary Claude makes itself (3.3.0).** A request with `IsCompaction` asks Claude to sum up the conversation
+(`compaction: {"type": "summarize"}`, beta `compact-2026-09-04`), with the same instructions, tools and messages, so what
+was cached still holds. The signed block goes back first of all, as it came, and what follows it stays word for word with
+its thinking. Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5.5, Fable and Mythos 5 and later do that; for the others
+`Capabilities` says no and the request is refused before anything is sent. The summary's tokens, which Claude counts
+apart, are the response's `Usage`. A model that takes no such block reads the summary as text, and so does Claude when it
+refuses to take one back: the request is asked once more, with `IsContinuationDropped`.
 
 **The models (3.3.0).** The provider is an `IIntelligenceModelCatalog`: `ListAsync` and `FindAsync` ask
 `GET /v1/models`, which costs no tokens and needs no model chosen. Each model has its name, its context and output limits
@@ -88,7 +96,7 @@ The provider, its factory and its plugin stay in this package's root namespace; 
 
 ## 3.3.0
 
-The cache, the models and the reasons, as above. Nothing a host wrote for 3.2 has to change:
+The cache, the models, the reasons and the summaries, as above. Nothing a host wrote for 3.2 has to change:
 [MIGRATION.md](https://github.com/dmitrat/Shared/blob/main/Intelligence/MIGRATION.md).
 
 ## 3.2.0

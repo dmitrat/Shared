@@ -34,6 +34,8 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private bool m_hasSpoken;
 
+        private bool m_isQuiet;
+
         #endregion
 
         #region Constructors
@@ -55,9 +57,12 @@ namespace OutWit.Shared.Intelligence.Agent
         /// <param name="conversation">The conversation the request is made of.</param>
         /// <param name="request">The request, for what the model can be given.</param>
         /// <param name="token">Ends the turn.</param>
+        /// <param name="isQuiet">Whether the message is not for the person: it is not told as it comes.</param>
         /// <returns>The message and why it stopped.</returns>
-        public async Task<IntelligenceConversationResponse> AskAsync(IntelligenceAgentHistory conversation, Func<IntelligenceCapabilities, IntelligenceConversationRequest> request, CancellationToken token)
+        public async Task<IntelligenceConversationResponse> AskAsync(IntelligenceAgentHistory conversation, Func<IntelligenceCapabilities, IntelligenceConversationRequest> request, CancellationToken token,
+            bool isQuiet = false)
         {
+            m_isQuiet = isQuiet;
             var known = m_options.Provider.Capabilities;
             var asked = request(known);
             try
@@ -132,6 +137,9 @@ namespace OutWit.Shared.Intelligence.Agent
                     case IntelligenceStreamEventKind.ModelLoading:
                         Loading();
                         continue;
+
+                    case IntelligenceStreamEventKind.TextDelta when m_isQuiet:
+                        break;
 
                     case IntelligenceStreamEventKind.TextDelta:
                         m_hasSpoken = true;

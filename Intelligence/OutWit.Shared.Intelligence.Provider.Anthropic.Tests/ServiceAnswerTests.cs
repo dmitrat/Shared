@@ -134,6 +134,10 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
             Assert.That(missing, Is.Null);
             Assert.That(await Provider(handler).FindAsync("two words"), Is.Null);
             Assert.That(handler.Calls, Is.EqualTo(2), "a name that is none is not asked for");
+
+            handler.Answers.Enqueue((HttpStatusCode.OK, """{"type":"model","id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5","created_at":"2026-11-01T00:00:00Z"}"""));
+            Assert.That((await Provider(handler, model: "claude-haiku-5-5").FindAsync(null))!.Id, Is.EqualTo("claude-haiku-5-5"));
+            Assert.That(handler.Urls[2], Does.StartWith("/v1/models/claude-haiku-5-5"), "with no name it is the connection's");
         }
 
         [TestCase(HttpStatusCode.Unauthorized, IntelligenceTransportErrorCode.AccessDenied)]

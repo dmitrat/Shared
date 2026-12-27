@@ -129,6 +129,8 @@ namespace OutWit.Shared.Intelligence.Provider.Ollama
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.StructuredOutputWithTools);
             if (request.ToolChoice?.Kind is IntelligenceToolChoiceKind.Required or IntelligenceToolChoiceKind.Specific)
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.ToolChoice);
+            if (request.IsCompaction)
+                throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.Compaction);
 
             var model = string.IsNullOrWhiteSpace(request.ModelId) ? m_connection.ModelId.Trim() : request.ModelId.Trim();
             if (m_connection.Problem() is null && IntelligenceModelId.IsValid(model))
@@ -310,14 +312,15 @@ namespace OutWit.Shared.Intelligence.Provider.Ollama
         }
 
         /// <inheritdoc />
-        public async Task<IntelligenceModelInfo?> FindAsync(string modelId, CancellationToken cancellationToken = default)
+        public async Task<IntelligenceModelInfo?> FindAsync(string? modelId, CancellationToken cancellationToken = default)
         {
+            modelId = string.IsNullOrWhiteSpace(modelId) ? m_connection.ModelId : modelId;
             if (m_connection.ServiceProblem() is not null || !IntelligenceModelId.IsValid(modelId))
                 return null;
 
             try
             {
-                return await m_models.FindAsync(modelId.Trim(), cancellationToken).ConfigureAwait(false);
+                return await m_models.FindAsync(modelId.Trim(), m_connection.ContextTokens, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IntelligenceTransportException or IntelligenceEnvelopeException or JsonException or InvalidOperationException or KeyNotFoundException)
             {

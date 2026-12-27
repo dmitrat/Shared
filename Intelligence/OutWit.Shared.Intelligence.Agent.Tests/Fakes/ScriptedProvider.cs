@@ -9,7 +9,7 @@ namespace OutWit.Shared.Intelligence.Agent.Tests.Fakes;
 /// A model that answers from a script, one answer a request, and records every request: what the runtime sent is
 /// asserted, never what a real model might have said. Streams its text in two halves when asked to stream.
 /// </summary>
-internal sealed class ScriptedProvider : IIntelligenceStreamingProvider
+internal class ScriptedProvider : IIntelligenceStreamingProvider
 {
     #region Fields
 

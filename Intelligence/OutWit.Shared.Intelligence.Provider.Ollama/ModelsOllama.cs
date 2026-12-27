@@ -82,17 +82,19 @@ namespace OutWit.Shared.Intelligence.Provider.Ollama
         /// One model, asked anew.
         /// </summary>
         /// <param name="model">The model's name.</param>
+        /// <param name="contextTokens">The context the connection asks for; null when it leaves it to the server.</param>
         /// <param name="cancellationToken">Cancels the request.</param>
         /// <returns>The model.</returns>
         /// <exception cref="IntelligenceTransportException">The server does not have it, or did not answer.</exception>
-        public async Task<IntelligenceModelInfo> FindAsync(string model, CancellationToken cancellationToken)
+        public async Task<IntelligenceModelInfo> FindAsync(string model, int? contextTokens, CancellationToken cancellationToken)
         {
             var known = await ShowAsync(LABEL, model, cancellationToken).ConfigureAwait(false);
             var listed = (await ListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault(item => ModelOllama.IsSame(item.Id, model));
+            var given = contextTokens ?? (await LoadedAsync(cancellationToken).ConfigureAwait(false))?.FirstOrDefault(item => ModelOllama.IsSame(item.Name, model)).Context;
             return new IntelligenceModelInfo
             {
-                Id = model, DisplayName = listed?.DisplayName ?? model, ContextTokens = known.ContextTokens, Capabilities = known.Capabilities(),
-                SizeBytes = listed?.SizeBytes, IsLoaded = listed?.IsLoaded, IsRemote = known.IsRemote || listed?.IsRemote == true
+                Id = model, DisplayName = listed?.DisplayName ?? model, ContextTokens = known.ContextTokens, GivenContextTokens = given,
+                Capabilities = known.Capabilities(), SizeBytes = listed?.SizeBytes, IsLoaded = listed?.IsLoaded, IsRemote = known.IsRemote || listed?.IsRemote == true
             };
         }
 

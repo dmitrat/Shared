@@ -400,8 +400,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         }
 
         /// <inheritdoc />
-        public async Task<IntelligenceModelInfo?> FindAsync(string modelId, CancellationToken cancellationToken = default)
+        public async Task<IntelligenceModelInfo?> FindAsync(string? modelId, CancellationToken cancellationToken = default)
         {
+            modelId = string.IsNullOrWhiteSpace(modelId) ? m_connection.ModelId.Trim() : modelId;
             var list = await ListAsync(cancellationToken).ConfigureAwait(false);
             return list.Models.FirstOrDefault(model => string.Equals(model.Id, modelId, StringComparison.Ordinal));
         }

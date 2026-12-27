@@ -105,6 +105,41 @@ await using var session = runtime.OpenSession(new IntelligenceAgentSessionOption
 - The instructions and the tools are the host's and not in the history: with others the conversation goes on, but the
   model's earlier thinking is let go.
 
+## A conversation longer than its model takes (3.3.0)
+
+A model reads so many tokens and no more, and a local one often no more than a few turns with tools. With `Compaction`
+set, a session sums up the older turns before that point, and the model goes on from the summary:
+
+```csharp
+await using var session = runtime.OpenSession(new IntelligenceAgentSessionOptions
+{
+    Provider = provider, Instructions = "...",
+    Compaction = new IntelligenceAgentCompaction { KeepTurns = 2 }        // null, the default, never sums up
+});
+```
+
+- **When.** Before a request that would leave no room for an answer: past what the provider says of the model's context
+  (`IIntelligenceModelCatalog`) less the output limit, and never past four fifths of it; or past `AtTokens`, the host's
+  own number, for a long context is paid for by the token. What a request takes is what the service counted of the last
+  one, and a guess by length of what came since. Where nobody knows the context, and where the guess was wrong, a
+  request that did not fit is asked again from a summary, and so is an answer that met the end of the context (what came
+  of it is taken back with `AnswerReplaced`).
+- **What stays.** The last `KeepTurns` turns and the one that runs stay word for word; fewer, when they alone take half
+  the room. What is too long to be summed up at once is summed up in parts.
+- **Who sums up.** The service, where it does that itself (Claude: `IntelligenceCapability.Compaction`), and the model,
+  asked in words, everywhere else. `Instructions` puts the host's words in the place of either's own. It costs a request
+  and takes as long as an answer; the turn's clock stands meanwhile, and its tokens are in the turn's `Usage`.
+- **What the host sees.** `HistoryCompacting`, then `HistoryCompacted` with the summary. The summary is one more message
+  at the end of the history (`IntelligenceMessage.SummaryTo` names the last message it sums up; `Words` is empty, for no
+  person said it), and comes with the turn's `Messages`: a host that appends them, as above, keeps the whole
+  conversation, and a session opened with it goes on from the summary. Nothing is removed or changed.
+- The application's state told only in turns that were summed up is told again.
+- A summary that does not come (a model that thinks its whole output limit away, a service out of reach) changes
+  nothing: the turn goes on with the conversation as it is, and ends as `ContextFull` if that does not fit.
+
+A summary loses what it does not say. Keep what must not be lost in the application's state or behind a tool, where the
+model can read it again.
+
 ## The host's look at an answer (3.3.0)
 
 `IIntelligenceAnswerReview` is asked before a turn ends with an answer, or without one (`Declined`, `EmptyAnswer`,
@@ -201,8 +236,8 @@ approval request.
 ## 3.3.0
 
 A conversation can be kept and opened again, a turn says why it ended in a code, a host can look at an answer before the
-turn ends with it, the model can ask the person, a tool may take long or answer with an image, the application may begin a turn, and words
-may be said while one runs, as above. Nothing a host wrote for 3.2 has to change.
+turn ends with it, the model can ask the person, a tool may take long or answer with an image, the application may begin a turn, words
+may be said while one runs, and a conversation may grow longer than its model takes, as above. Nothing a host wrote for 3.2 has to change.
 
 ## 3.2.0
 

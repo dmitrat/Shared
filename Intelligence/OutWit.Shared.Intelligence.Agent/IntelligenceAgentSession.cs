@@ -36,6 +36,8 @@ namespace OutWit.Shared.Intelligence.Agent
 
         private readonly IntelligenceAgentOperations m_operations = new();
 
+        private readonly IntelligenceAgentRoom m_room;
+
         private IntelligenceAgentHistory m_history;
 
         private CancellationTokenSource? m_running;
@@ -54,6 +56,7 @@ namespace OutWit.Shared.Intelligence.Agent
         {
             m_options = options;
             m_offer = new IntelligenceAgentOffer(registry, options);
+            m_room = new IntelligenceAgentRoom(options);
             m_dispatcher = dispatcher;
             m_logger = logger;
             m_history = IntelligenceAgentHistory.Of(options.History);
@@ -85,7 +88,7 @@ namespace OutWit.Shared.Intelligence.Agent
                 running = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 var history = m_history.Clone();
                 var queue = new IntelligenceAgentQueue();
-                var work = new IntelligenceAgentTurn(m_options, m_offer, m_dispatcher, m_operations, m_logger, Id, history, words, queue, events.Writer);
+                var work = new IntelligenceAgentTurn(m_options, m_offer, m_dispatcher, m_operations, m_room, m_logger, Id, history, words, queue, events.Writer);
                 var token = running.Token;
                 task = Task.Run(() => work.RunAsync(token, cancellationToken), CancellationToken.None);
                 m_running = running;

@@ -25,7 +25,9 @@ The plugin registers its factory under the key `ollama`; it reads no settings an
 
 - **Set `ContextTokens`.** Without it the server chooses by its video memory, and on a machine with less than 24 GB that
   is 4,096 tokens: the descriptions of a few dozen tools fill it before the first word. A larger context needs more
-  memory; `FindAsync` says the most the model takes. The size is the connection's: another one loads the model anew.
+  memory; `FindAsync` says the most the model takes (`ContextTokens`) and what this connection gets of it
+  (`GivenContextTokens`: its own number, or what the model is loaded with). The size is the connection's: another one
+  loads the model anew.
 - **Nothing is cut in silence.** By default Ollama makes a long conversation fit by dropping its beginning, the
   instructions among it, and says nothing. This provider asks it not to (`truncate` and `shift` off): a conversation that
   does not fit is refused with `IsContextFull` before the model reads a word, and an answer that reaches the end of the
