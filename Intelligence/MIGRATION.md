@@ -1,5 +1,7 @@
 # Moving to Shared.Intelligence 3.x
 
+What each version brought is in [CHANGELOG.md](CHANGELOG.md).
+
 ## From 3.1 to 3.3: conversations are kept, turns say why they ended
 
 There was no 3.2. Nothing needs to be rewritten. One thing a host relied on is different, the history, and has a part of its own
