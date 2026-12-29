@@ -4,7 +4,7 @@
 		<TargetFrameworks>net11.0;net10.0;net9.0;net8.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 
-		<Version>3.3.0</Version>
+		<Version>3.4.0</Version>
 
 		<Description>An MCP server for OutWit applications: an agent outside the application calls the tools registered in it, through the host's dispatcher and policy, as an embedded agent does. Answers with JSON, words and images, progress, cancellation, notifications of a changed list of tools, approvals asked in the application's own window; and a way into an application that is already open: a short stdio process speaks with it over a named pipe only the same user can open, with no port.</Description>
 		<PackageTags>OutWit;Shared;Intelligence;MCP;ModelContextProtocol;AI;Agents;Tools</PackageTags>

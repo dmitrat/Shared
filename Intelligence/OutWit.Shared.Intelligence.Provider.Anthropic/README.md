@@ -70,7 +70,7 @@ instructions (or the last tool, without any) and on the last block of the last t
 request before ended. Writing to the cache costs a quarter more than plain input, reading a tenth of it or less; a
 beginning shorter than the model's minimum is not kept, without an error. `IntelligenceConnection.IsPromptCached = false`
 asks for nothing to be kept, for a host whose conversations are one request long. `IntelligenceUsage.CachedInputTokens`
-says what was read. One-shot requests (`SendAsync`) are not marked.
+says what was read, `CacheWriteInputTokens` (3.4.0) what was written. One-shot requests (`SendAsync`) are not marked.
 
 **A summary Claude makes itself (3.3.0).** A request with `IsCompaction` asks Claude to sum up the conversation
 (`compaction: {"type": "summarize"}`, beta `compact-2026-09-04`), with the same instructions, tools and messages, so what

@@ -20,11 +20,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
 
         // The codes and words a request longer than the model's context is refused with: OpenAI's own, llama.cpp's, and what
         // vLLM and the servers after it say.
-        private static readonly string[] TOO_LONG = ["context_length_exceeded", "exceed_context_size", "maximum context length"];
+        private static readonly string[] TOO_LONG = [FailureOpenAI.CONTEXT_FULL, "exceed_context_size", "maximum context length"];
 
-        // OpenAI's own code for a model it does not have; the compatible servers say it in words beside the model's name.
-        private const string MODEL_NOT_FOUND = "model_not_found";
-
+        // OpenAI has a code for a model it does not have; the compatible servers say it in words beside the model's name.
         private const string MODEL = "model";
 
         private static readonly string[] MISSING = ["not found", "does not exist", "not_found"];
@@ -50,7 +48,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 return HttpRefusal.ContextFull;
 
             // A 404 is also what an address with nothing behind it answers: only one that speaks of a model is a missing model.
-            if (error.ContainsWords(MODEL_NOT_FOUND) || status == HttpStatusCode.NotFound && error.ContainsWords(MODEL) && MISSING.Any(error.ContainsWords))
+            if (error.ContainsWords(FailureOpenAI.MODEL_NOT_FOUND) || status == HttpStatusCode.NotFound && error.ContainsWords(MODEL) && MISSING.Any(error.ContainsWords))
                 return HttpRefusal.ModelMissing;
 
             return HttpRefusal.Other;

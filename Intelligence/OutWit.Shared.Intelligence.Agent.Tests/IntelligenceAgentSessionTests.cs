@@ -50,6 +50,26 @@ public class IntelligenceAgentSessionTests : IntelligenceAgentTestsBase
     }
 
     [Test]
+    public async Task ATurnCountsWhatItsRequestsWroteToTheCacheTest()
+    {
+        var model = new ScriptedProvider().Then(_ => Counted(ScriptedProvider.Calls(("c1", "weather", """{"city":"Haifa"}""")))).Then(_ => Counted(new IntelligenceConversationResponse
+        {
+            Message = new IntelligenceMessage { Role = IntelligenceRole.Assistant, Parts = [new IntelligenceTextPart("21 °C.")] }, Stop = IntelligenceConversationStopKind.Complete
+        }));
+        await using var session = Open(model);
+
+        var usage = (await RunAsync(session, "Weather in Haifa?"))[^1].Usage!;
+
+        Assert.That((usage.InputTokens, usage.CachedInputTokens, usage.CacheWriteInputTokens), Is.EqualTo(((int?)600, (int?)200, (int?)120)));
+
+        static IntelligenceConversationResponse Counted(IntelligenceConversationResponse response)
+        {
+            response.Usage = new IntelligenceUsage { InputTokens = 300, CachedInputTokens = 100, CacheWriteInputTokens = 60 };
+            return response;
+        }
+    }
+
+    [Test]
     public async Task TheNextTurnGoesOnFromTheHistoryTest()
     {
         var model = new ScriptedProvider().ThenSay("Hello.").ThenSay("Again.");

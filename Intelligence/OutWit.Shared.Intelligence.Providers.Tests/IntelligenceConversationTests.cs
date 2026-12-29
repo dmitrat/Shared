@@ -168,10 +168,28 @@ namespace OutWit.Shared.Intelligence.Providers.Tests
         public void ACountNotGivenStaysAsItWasTest()
         {
             var assembler = new IntelligenceStreamAssembler("r1");
-            assembler.Usage(new IntelligenceUsage { InputTokens = 30 });
+            assembler.Usage(new IntelligenceUsage { InputTokens = 30, CacheWriteInputTokens = 20 });
             var second = assembler.Usage(new IntelligenceUsage { OutputTokens = 12 });
 
-            Assert.That((second.Usage!.InputTokens, second.Usage.OutputTokens, second.Usage.ReasoningTokens), Is.EqualTo(((int?)30, (int?)12, (int?)null)));
+            Assert.That((second.Usage!.InputTokens, second.Usage.CacheWriteInputTokens, second.Usage.OutputTokens, second.Usage.ReasoningTokens), Is.EqualTo(((int?)30, (int?)20, (int?)12, (int?)null)));
+            Assert.That(second.Usage.Is(new IntelligenceUsage { InputTokens = 30, OutputTokens = 12 }), Is.False, "what was written to the cache is a count of its own");
+        }
+
+        [Test]
+        public void ACallTheServiceCutOffIsLeftOutHoweverWholeItLooksTest()
+        {
+            var assembler = new IntelligenceStreamAssembler("r1");
+            assembler.CallStarted("whole", "weather");
+            assembler.CallEnded("whole");
+            assembler.CallStarted("cut", "weather");
+
+            assembler.CallBroken("whole");
+            assembler.CallBroken("cut");
+            assembler.CallBroken("nobody's");
+
+            Assert.That(assembler.EndCalls(), Is.Empty);
+            var response = assembler.Completed(IntelligenceConversationStopKind.OutputLimit, "m1").Response!;
+            Assert.That((response.Message.ToolCalls.Single().CallId, response.Stop), Is.EqualTo(("whole", IntelligenceConversationStopKind.Incomplete)));
         }
 
         #endregion

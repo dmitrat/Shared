@@ -79,6 +79,16 @@ namespace OutWit.Shared.Intelligence.Providers.Exceptions
         /// </summary>
         public bool IsModelMissing { get; }
 
+        /// <summary>
+        /// The service's own code of its refusal, a word of its protocol (<c>unsupported_value</c>); null when it gave none.
+        /// </summary>
+        public string? ServiceCode { get; init; }
+
+        /// <summary>
+        /// The parameter of the request the service named in its refusal (<c>reasoning.effort</c>); null when it named none.
+        /// </summary>
+        public string? ServiceParameter { get; init; }
+
         #endregion
     }
 }

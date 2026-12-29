@@ -3,6 +3,27 @@
 All packages of `OutWit.Shared.Intelligence` carry one version. What a host has to change is in
 [MIGRATION.md](MIGRATION.md); how each thing works is in the README of its package.
 
+## 3.4.0 (not released)
+
+**Conversations with OpenAI's present models.** Nothing has to be rewritten.
+
+### Fixed
+
+- **An assistant with tools gets an answer from OpenAI's own service.** Its present models refuse tools together with
+  reasoning on Chat Completions (HTTP 400), and some of them cannot be asked not to reason. Conversations with
+  `api.openai.com` now go over the Responses API; one-shot requests and compatible servers go where they went.
+- An effort one of OpenAI's models does not take is asked for once and no longer before every request.
+
+### Added
+
+- OpenAI's own service takes images in a tool's answer, and a schema of the answer beside tools; the model's reasoning goes
+  back to it between requests.
+- `IntelligenceUsage.CacheWriteInputTokens`: what was written to the service's cache, which costs more than plain input. For
+  OpenAI and Claude.
+- `IntelligenceTransportException.ServiceCode` and `ServiceParameter`: the code of the service's refusal and the parameter it
+  named, also in the log. Its message is still never read.
+- `IntelligenceStreamAssembler.CallBroken`, for a provider of one's own.
+
 ## 3.3.0 (2026-12-27)
 
 **An assistant inside an application.** There was no 3.2. Nothing has to be rewritten. Two packages are new:

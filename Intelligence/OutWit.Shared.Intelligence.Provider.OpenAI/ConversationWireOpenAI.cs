@@ -10,7 +10,7 @@ using OutWit.Shared.Intelligence.Providers.Utils;
 namespace OutWit.Shared.Intelligence.Provider.OpenAI
 {
     /// <summary>
-    /// A conversation in Chat Completions' words: the instructions as the system message, a person's text and images,
+    /// A conversation in Chat Completions' words, for the servers that copy OpenAI's protocol: the instructions as the system message, a person's text and images,
     /// the model's text and tool calls, each tool's answer as a tool message naming its call; the tools as functions;
     /// and the answer read back into the provider-neutral response.
     /// </summary>
@@ -29,7 +29,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         /// The request's body.
         /// </summary>
         /// <exception cref="IntelligenceCapabilityException">An image in a tool's answer, or a final schema with tools.</exception>
-        public static string Body(IntelligenceConversationRequest request, string model, bool isOpenAI, string? effort, bool stream)
+        public static string Body(IntelligenceConversationRequest request, string model, string? effort, bool stream)
         {
             if (!string.IsNullOrWhiteSpace(request.AnswerSchema) && request.Tools.Count > 0)
                 throw new IntelligenceCapabilityException(request.Label, IntelligenceCapability.StructuredOutputWithTools);
@@ -45,12 +45,8 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 foreach (var node in Messages(message, request.Label))
                     messages.Add(node);
 
-            var body = new JsonObject { ["model"] = model, ["messages"] = messages, ["stream"] = stream };
-            if (stream && isOpenAI)
-                body["stream_options"] = new JsonObject { ["include_usage"] = true };
-
-            body[isOpenAI ? "max_completion_tokens" : "max_tokens"] = request.MaximumOutputTokens;
-            if (request.Reasoning != IntelligenceReasoning.Default && effort is not null)
+            var body = new JsonObject { ["model"] = model, ["messages"] = messages, ["stream"] = stream, ["max_tokens"] = request.MaximumOutputTokens };
+            if (effort is not null)
                 body["reasoning_effort"] = effort;
             if (request.Temperature is { } temperature)
                 body["temperature"] = temperature;
@@ -164,8 +160,9 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             {
                 InputTokens = Count(usage, "prompt_tokens"),
                 OutputTokens = Count(usage, "completion_tokens"),
-                CachedInputTokens = usage.TryGetProperty("prompt_tokens_details", out var input) && input.ValueKind == JsonValueKind.Object ? Count(input, "cached_tokens") : null,
-                ReasoningTokens = usage.TryGetProperty("completion_tokens_details", out var output) && output.ValueKind == JsonValueKind.Object ? Count(output, "reasoning_tokens") : null
+                CachedInputTokens = Count(usage, "prompt_tokens_details", "cached_tokens"),
+                CacheWriteInputTokens = Count(usage, "prompt_tokens_details", "cache_write_tokens"),
+                ReasoningTokens = Count(usage, "completion_tokens_details", "reasoning_tokens")
             };
         }
 
@@ -183,6 +180,22 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         public static string? String(JsonElement element, string name)
         {
             return element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        }
+
+        /// <summary>
+        /// A count of tokens, or null.
+        /// </summary>
+        public static int? Count(JsonElement element, string name)
+        {
+            return element.TryGetProperty(name, out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var tokens) && tokens >= 0 ? tokens : null;
+        }
+
+        /// <summary>
+        /// A count of tokens among the details of another, or null.
+        /// </summary>
+        public static int? Count(JsonElement element, string details, string name)
+        {
+            return element.TryGetProperty(details, out var holder) && holder.ValueKind == JsonValueKind.Object ? Count(holder, name) : null;
         }
 
         private static IEnumerable<JsonNode> Messages(IntelligenceMessage message, string? label)
@@ -247,11 +260,6 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 IntelligenceToolChoiceKind.Specific => new JsonObject { ["type"] = "function", ["function"] = new JsonObject { ["name"] = choice.Name } },
                 _ => JsonValue.Create("auto")
             };
-        }
-
-        private static int? Count(JsonElement element, string name)
-        {
-            return element.TryGetProperty(name, out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var tokens) && tokens >= 0 ? tokens : null;
         }
 
         #endregion

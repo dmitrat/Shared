@@ -156,6 +156,17 @@ namespace OutWit.Shared.Intelligence.Providers
         }
 
         /// <summary>
+        /// The service cut a tool call off: it is not whole, whatever its arguments look like, and is left out of the
+        /// response. A call cut off before its first argument is not one without arguments.
+        /// </summary>
+        /// <param name="callId">The call.</param>
+        public void CallBroken(string callId)
+        {
+            if (m_calls.TryGetValue(callId, out var call) && !call.IsEnded)
+                call.IsEnded = true;
+        }
+
+        /// <summary>
         /// The tokens counted so far; what is not counted stays as it was.
         /// </summary>
         /// <param name="usage">The counts.</param>
@@ -165,7 +176,8 @@ namespace OutWit.Shared.Intelligence.Providers
             m_usage = new IntelligenceUsage
             {
                 InputTokens = usage.InputTokens ?? m_usage.InputTokens, OutputTokens = usage.OutputTokens ?? m_usage.OutputTokens,
-                CachedInputTokens = usage.CachedInputTokens ?? m_usage.CachedInputTokens, ReasoningTokens = usage.ReasoningTokens ?? m_usage.ReasoningTokens
+                CachedInputTokens = usage.CachedInputTokens ?? m_usage.CachedInputTokens, CacheWriteInputTokens = usage.CacheWriteInputTokens ?? m_usage.CacheWriteInputTokens,
+                ReasoningTokens = usage.ReasoningTokens ?? m_usage.ReasoningTokens
             };
             return Event(IntelligenceStreamEventKind.UsageUpdated, usage: m_usage.Clone());
         }

@@ -70,11 +70,11 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic.Tests
         }
 
         [Test]
-        public async Task WhatWasReadFromTheCacheIsCountedTest()
+        public async Task WhatWasReadFromTheCacheAndWrittenToItIsCountedTest()
         {
             var response = await Provider(new HttpMessageHandlerFixture { RawResponse = ANSWER }, true).ConverseAsync(Conversation(1));
 
-            Assert.That((response.Usage!.InputTokens, response.Usage.CachedInputTokens), Is.EqualTo(((int?)1000, (int?)900)));
+            Assert.That((response.Usage!.InputTokens, response.Usage.CachedInputTokens, response.Usage.CacheWriteInputTokens), Is.EqualTo(((int?)1000, (int?)900, (int?)88)));
         }
 
         #endregion

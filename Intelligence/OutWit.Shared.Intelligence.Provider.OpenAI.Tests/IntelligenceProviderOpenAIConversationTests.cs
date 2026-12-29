@@ -153,19 +153,6 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI.Tests
         }
 
         [Test]
-        public async Task OpenAIsOwnServiceIsAskedForNoThinkingWithTheLeastItsModelTakesTest()
-        {
-            var server = new ChatServerFixture().Then(HttpStatusCode.BadRequest, "{}").Then(HttpStatusCode.OK, Answer("Done."));
-            var request = Turn(IntelligenceMessage.User("Hi"));
-            request.Reasoning = IntelligenceReasoning.None;
-
-            var response = await Provider(server, OPENAI).ConverseAsync(request);
-
-            Assert.That(server.Requests.Select(json => JsonDocument.Parse(json).RootElement.GetProperty("reasoning_effort").GetString()), Is.EqualTo(new[] { "none", "minimal" }));
-            Assert.That(response.Message.Text, Is.EqualTo("Done."));
-        }
-
-        [Test]
         public void TheEndpointSaysWhatItIsKnownToDoTest()
         {
             var own = Provider(new ChatServerFixture(), OPENAI).Capabilities;
