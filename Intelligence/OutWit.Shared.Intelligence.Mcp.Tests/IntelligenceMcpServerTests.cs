@@ -66,7 +66,7 @@ public class IntelligenceMcpServerTests(string revision) : IntelligenceMcpTestsB
 
         Assert.That(hints.ReadOnlyHint, Is.EqualTo(isRead));
         Assert.That(hints.DestructiveHint, Is.EqualTo(isDestructive));
-        Assert.That(hints.OpenWorldHint, Is.EqualTo(effect == IntelligenceToolEffect.Publish ? true : null));
+        Assert.That(hints.OpenWorldHint, Is.EqualTo(effect == IntelligenceToolEffect.Publish), "unsaid is yes to a client");
     }
 
     [Test]
@@ -147,7 +147,21 @@ public class IntelligenceMcpServerTests(string revision) : IntelligenceMcpTestsB
         var image = answer.Content.OfType<ImageContentBlock>().Single();
         Assert.That(image.MimeType, Is.EqualTo("image/png"));
         Assert.That(image.DecodedData.ToArray(), Is.EqualTo(png));
-        Assert.That(answer.StructuredContent?.GetProperty("points").GetInt32(), Is.EqualTo(2));
+        Assert.That(answer.StructuredContent, Is.Null, "a client that prefers it would show its model nothing else");
+    }
+
+    [Test]
+    public async Task ADeclaredAnswerStaysStructuredBesideAnImageTest()
+    {
+        Tool("chart", (_, _) => Task.FromResult(IntelligenceToolResult.Succeeded([new IntelligenceToolJsonPart(Element("""{"points":2}""")), new IntelligenceToolImagePart(new byte[] { 1 }, "image/png", "Sales")])),
+            more: definition => definition.OutputSchema = """{"type":"object","properties":{"points":{"type":"integer"}}}""");
+        var client = await ConnectAsync(Server(), revision);
+        await client.ListToolsAsync();
+
+        var answer = await client.CallToolAsync("chart");
+
+        Assert.That(answer.StructuredContent?.GetProperty("points").GetInt32(), Is.EqualTo(2), "clients refuse an answer without what was declared");
+        Assert.That(answer.Content.OfType<ImageContentBlock>().Count(), Is.EqualTo(1));
     }
 
     [Test]

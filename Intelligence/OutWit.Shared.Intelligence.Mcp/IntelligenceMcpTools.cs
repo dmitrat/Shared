@@ -45,20 +45,23 @@ namespace OutWit.Shared.Intelligence.Mcp
 
         /// <summary>
         /// How a call ended, as a client reads it: the answer's parts in order, an object as structured content too; or an
-        /// error in words.
+        /// error in words. Some clients give their model the structured content alone when there is any, and an image beside it
+        /// is lost: then it is left out, unless the tool declared its answer, which the protocol wants kept.
         /// </summary>
+        /// <param name="tool">The tool.</param>
         /// <param name="result">The result.</param>
         /// <returns>The answer.</returns>
-        public static CallToolResult Answer(IntelligenceToolResult result)
+        public static CallToolResult Answer(IntelligenceToolDefinition tool, IntelligenceToolResult result)
         {
             if (!result.IsSucceeded)
                 return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = result.Message.Length > 0 ? result.Message : result.Status.ToString() }] };
 
             var objects = result.Parts.OfType<IntelligenceToolJsonPart>().ToList();
+            var isWhole = !result.Parts.OfType<IntelligenceToolImagePart>().Any() || Output(tool.OutputSchema) is not null;
             return new CallToolResult
             {
                 Content = result.Parts.SelectMany(Blocks).ToList(),
-                StructuredContent = objects.Count == 1 && objects[0].Value.ValueKind == JsonValueKind.Object ? objects[0].Value : null
+                StructuredContent = isWhole && objects.Count == 1 && objects[0].Value.ValueKind == JsonValueKind.Object ? objects[0].Value : null
             };
         }
 
@@ -80,7 +83,7 @@ namespace OutWit.Shared.Intelligence.Mcp
         private static ToolAnnotations Hints(IntelligenceToolDefinition tool)
         {
             if (tool.Effect == IntelligenceToolEffect.Read)
-                return new ToolAnnotations { ReadOnlyHint = true };
+                return new ToolAnnotations { ReadOnlyHint = true, OpenWorldHint = false };
 
             // What is sent beyond the application is not taken back: as much to ask about as what is changed or removed.
             return new ToolAnnotations
@@ -88,7 +91,8 @@ namespace OutWit.Shared.Intelligence.Mcp
                 ReadOnlyHint = false,
                 DestructiveHint = tool.Effect is IntelligenceToolEffect.Modify or IntelligenceToolEffect.Delete or IntelligenceToolEffect.Publish,
                 IdempotentHint = tool.Replay == IntelligenceToolReplay.Idempotent,
-                OpenWorldHint = tool.Effect == IntelligenceToolEffect.Publish ? true : null
+                // Unsaid means yes to a client, and it asks its person about every such call.
+                OpenWorldHint = tool.Effect == IntelligenceToolEffect.Publish
             };
         }
 
