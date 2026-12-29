@@ -85,7 +85,8 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpPipeTestsBase
 
         var (_, lines) = await ScriptAsync("""{"name":"long","arguments":{},"_meta":{"progressToken":"p"}}""");
 
-        var told = lines.Skip(1).Select(line => Element(line)).ToList();
+        // The answer to the greeting may come anywhere: a script does not wait for it.
+        var told = lines.Select(line => Element(line)).Where(line => !line.TryGetProperty("id", out var id) || id.GetInt32() != 1).ToList();
         Assert.That(told, Has.Count.EqualTo(STEPS + 1));
         Assert.That(told.Take(STEPS).Select(line => line.GetProperty("params").GetProperty("message").GetString()), Is.EqualTo(Enumerable.Range(1, STEPS).Select(step => $"step {step}")));
         Assert.That(told[^1].TryGetProperty("result", out _), Is.True, "the answer is the last word of a call");

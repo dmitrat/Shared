@@ -231,8 +231,8 @@ public class IntelligenceMcpWaitingTests : IntelligenceMcpPipeTestsBase
 
         var said = Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Element).ToList();
         Assert.That(ending, Is.EqualTo(IntelligenceMcpBridgeEnding.AgentLeft));
-        Assert.That(said.Select(line => line.GetProperty("id").GetInt32()), Is.EqualTo(new[] { 1, 2 }));
-        Assert.That(said[1].GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString(), Is.EqualTo(CLOSED));
+        Assert.That(said.Select(line => line.GetProperty("id").GetInt32()), Is.EquivalentTo(new[] { 1, 2 }), "each once, in either order: a script does not wait to be greeted");
+        Assert.That(said.Single(line => line.GetProperty("id").GetInt32() == 2).GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString(), Is.EqualTo(CLOSED));
     }
 
     [Test]
