@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using OutWit.Shared.Intelligence.Mcp.Model;
+using OutWit.Shared.Intelligence.Mcp.Tests.Fakes;
 using OutWit.Shared.Intelligence.Tools.Model;
 
 namespace OutWit.Shared.Intelligence.Mcp.Tests;
@@ -90,6 +91,23 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpPipeTestsBase
         Assert.That(told, Has.Count.EqualTo(STEPS + 1));
         Assert.That(told.Take(STEPS).Select(line => line.GetProperty("params").GetProperty("message").GetString()), Is.EqualTo(Enumerable.Range(1, STEPS).Select(step => $"step {step}")));
         Assert.That(told[^1].TryGetProperty("result", out _), Is.True, "the answer is the last word of a call");
+    }
+
+    [Test]
+    public async Task WhoLeftFirstIsSaidRightTest()
+    {
+        const int TIMES = 100;
+        var endings = new List<(IntelligenceMcpBridgeEnding OfAgent, IntelligenceMcpBridgeEnding OfProgram)>();
+        for (var time = 0; time < TIMES; time++)
+        {
+            // This program closes the moment it hears the agent's last word; that one closes on an agent that speaks still.
+            var agentLeaves = await VisitAsync(new MemoryStream("one line"u8.ToArray()), said => said.Contains(IntelligenceMcpTransport.LAST_WORD));
+            var programLeaves = await VisitAsync(new TalkativeInput(), said => said.Length > 0);
+            endings.Add((agentLeaves, programLeaves));
+        }
+
+        Assert.That(endings.Count(ending => ending.OfAgent == IntelligenceMcpBridgeEnding.AgentLeft), Is.EqualTo(TIMES));
+        Assert.That(endings.Count(ending => ending.OfProgram == IntelligenceMcpBridgeEnding.ProgramLeft), Is.EqualTo(TIMES));
     }
 
     [Test]
@@ -266,6 +284,21 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpPipeTestsBase
     #region Tools
 
     // A script: it writes everything it has to say, closes its input and reads what comes.
+    // A bridge to a program that is nothing but a door: it closes as soon as it has heard enough.
+    private async Task<IntelligenceMcpBridgeEnding> VisitAsync(Stream input, Func<string, bool> isEnough)
+    {
+        var name = $"{Program} {Guid.NewGuid():N}";
+        await using var door = new NamedPipeServerStream(IntelligenceMcpPipe.NameOf(name), PipeDirection.InOut, 1, PipeTransmissionMode.Byte, IntelligenceMcpPipe.OPTIONS);
+        var bridge = new IntelligenceMcpBridge(name).RunAsync(input, Stream.Null, CancellationToken.None);
+        await door.WaitForConnectionAsync().WaitAsync(SOON);
+        var (said, buffer) = (new StringBuilder(), new byte[4096]);
+        while (!isEnough(said.ToString()))
+            said.Append(Encoding.UTF8.GetString(buffer, 0, await door.ReadAsync(buffer).AsTask().WaitAsync(SOON)));
+
+        await door.DisposeAsync();
+        return await bridge.WaitAsync(SOON);
+    }
+
     private async Task<(IntelligenceMcpBridgeEnding Ending, string[] Lines)> ScriptAsync(string call)
     {
         var requests = string.Join("\n",

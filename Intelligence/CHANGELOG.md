@@ -16,6 +16,8 @@ All packages of `OutWit.Shared.Intelligence` carry one version. What a host has 
 - **An image in a tool's answer reaches the model of an agent outside** (`Mcp`) when there is JSON beside it. Some clients, Codex
   and ChatGPT among them, read the structured content alone when there is any: it is left out beside an image now, and the JSON
   goes as text. A tool that declares its answer (`OutputSchema`) keeps it, as the protocol wants.
+- `IntelligenceMcpBridge.RunAsync` says who left first. It could say `ProgramLeft` of an agent whose last word the program closed at,
+  and `AgentLeft` of a program that closed while the agent was speaking.
 - Agents outside are told of every tool but those that publish that it does not go beyond the application (`OpenWorldHint`). Said
   nothing of, a tool counted as one that does, and their person was asked about every call.
 

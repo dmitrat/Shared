@@ -94,25 +94,28 @@ namespace OutWit.Shared.Intelligence.Mcp
             }
 
             using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var sending = SendAsync(input, pipe, over.Token);
+            var said = new TaskCompletionSource();
+            _ = SendAsync(input, pipe, said, over.Token);
             var isRead = await ReceiveAsync(pipe, output, cancellationToken).ConfigureAwait(false);
-            var isSent = sending.IsCompleted;
+            var isSaid = said.Task.IsCompleted;
 
             // A read of the console cannot be taken back: it is left to the process's end.
             await over.CancelAsync().ConfigureAwait(false);
-            return isSent || !isRead ? IntelligenceMcpBridgeEnding.AgentLeft : IntelligenceMcpBridgeEnding.ProgramLeft;
+            return isSaid || !isRead ? IntelligenceMcpBridgeEnding.AgentLeft : IntelligenceMcpBridgeEnding.ProgramLeft;
         }
 
         #endregion
 
         #region Tools
 
-        // Ends with the agent's input, which the program is told of: the answers on their way still come.
-        private static async Task SendAsync(Stream input, NamedPipeClientStream pipe, CancellationToken cancellationToken)
+        // Ends with the agent's input, which the program is told of: the answers on their way still come. That the agent said all
+        // is noted before the program hears it, for it may close at that word; a sending that broke off is no agent that left.
+        private static async Task SendAsync(Stream input, NamedPipeClientStream pipe, TaskCompletionSource said, CancellationToken cancellationToken)
         {
             try
             {
                 await input.CopyToAsync(pipe, BUFFER, cancellationToken).ConfigureAwait(false);
+                said.TrySetResult();
                 await pipe.WriteAsync(LAST_WORD, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or OperationCanceledException or ObjectDisposedException)
