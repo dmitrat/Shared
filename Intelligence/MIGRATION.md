@@ -2,6 +2,28 @@
 
 What each version brought is in [CHANGELOG.md](CHANGELOG.md).
 
+## From 3.3 to 3.4: OpenAI's own service answers a conversation over its Responses API
+
+Nothing needs to be rewritten. A connection to `api.openai.com` is what changes; a compatible server is asked as before.
+What a host may notice:
+
+- `ConverseAsync` and `StreamAsync` go to `POST /responses`. A proxy or a key that allows only `/chat/completions` has to
+  allow it too.
+- `ImageToolResults` and `StructuredOutputWithTools` are `Supported` for OpenAI's own service. The agent then sends an image a
+  tool answered with in that answer, and no longer in a message after it.
+- The messages of OpenAI's models carry a `Continuation` (their reasoning, encrypted): a host that stores a history stores it
+  with them, as it does Claude's. `IntelligenceMessageJson` does.
+- A conversation's `Seed` is not sent to OpenAI's own service, which refuses it there.
+- **OpenAI's cache is written to by itself, and that costs a quarter more than plain input.** A host whose conversations are one
+  request long turns it off (`IntelligenceConnection.IsPromptCached = false`), as it does for Claude.
+- A price worked out from the tokens was too low where a cache was written to: `IntelligenceUsage.CacheWriteInputTokens` is the
+  part of `InputTokens` to charge at that price. It is null where the service did not say.
+- A stream's `Started` comes when the answer begins, not when the request was accepted, and a refusal before it is thrown.
+
+In the `Mcp` package, a host that reads what its clients are told may notice two things: `OpenWorldHint` is said of every tool
+(false for all but `Publish`), and an answer with an image has no `StructuredContent` unless the tool declares an `OutputSchema`.
+A bridge ends as before when the program is not open; one that shall wait for it is given an `Absence`.
+
 ## From 3.1 to 3.3: conversations are kept, turns say why they ended
 
 There was no 3.2. Nothing needs to be rewritten. One thing a host relied on is different, the history, and has a part of its own

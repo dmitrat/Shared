@@ -121,7 +121,7 @@ namespace OutWit.Shared.Intelligence.Agent
         public IntelligenceUsage Usage => new()
         {
             InputTokens = Total(usage => usage.InputTokens), OutputTokens = Total(usage => usage.OutputTokens),
-            CachedInputTokens = Total(usage => usage.CachedInputTokens), ReasoningTokens = Total(usage => usage.ReasoningTokens)
+            CachedInputTokens = Total(usage => usage.CachedInputTokens), CacheWriteInputTokens = Total(usage => usage.CacheWriteInputTokens), ReasoningTokens = Total(usage => usage.ReasoningTokens)
         };
 
         #endregion

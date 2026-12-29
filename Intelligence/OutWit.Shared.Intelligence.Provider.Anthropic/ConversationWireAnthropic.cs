@@ -192,7 +192,7 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
                 {
                     InputTokens = Tokens(usage.InputTokens + (usage.CacheReadInputTokens ?? 0) + (usage.CacheCreationInputTokens ?? 0) + spent.Input),
                     OutputTokens = Tokens(usage.OutputTokens + spent.Output), CachedInputTokens = usage.CacheReadInputTokens is { } cached ? Tokens(cached) : null,
-                    ReasoningTokens = Thought(counts)
+                    CacheWriteInputTokens = usage.CacheCreationInputTokens is { } written ? Tokens(written) : null, ReasoningTokens = Thought(counts)
                 }
             };
         }

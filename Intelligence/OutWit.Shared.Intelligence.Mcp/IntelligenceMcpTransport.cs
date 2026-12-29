@@ -132,7 +132,12 @@ namespace OutWit.Shared.Intelligence.Mcp
             }
         }
 
-        private static RequestId? IdOf(JsonNode? parameters)
+        /// <summary>
+        /// The request a client's cancellation names.
+        /// </summary>
+        /// <param name="parameters">What the cancellation says.</param>
+        /// <returns>The request's id; null when it names none.</returns>
+        internal static RequestId? IdOf(JsonNode? parameters)
         {
             if (parameters is not JsonObject members || members["requestId"] is not JsonValue id)
                 return null;

@@ -3,6 +3,37 @@
 All packages of `OutWit.Shared.Intelligence` carry one version. What a host has to change is in
 [MIGRATION.md](MIGRATION.md); how each thing works is in the README of its package.
 
+## 3.4.0 (2026-12-29)
+
+**Conversations with OpenAI's present models, and an MCP bridge that waits for the window.** Nothing has to be rewritten.
+
+### Fixed
+
+- **An assistant with tools gets an answer from OpenAI's own service.** Its present models refuse tools together with
+  reasoning on Chat Completions (HTTP 400), and some of them cannot be asked not to reason. Conversations with
+  `api.openai.com` now go over the Responses API; one-shot requests and compatible servers go where they went.
+- An effort one of OpenAI's models does not take is asked for once and no longer before every request.
+- **An image in a tool's answer reaches the model of an agent outside** (`Mcp`) when there is JSON beside it. Some clients, Codex
+  and ChatGPT among them, read the structured content alone when there is any: it is left out beside an image now, and the JSON
+  goes as text. A tool that declares its answer (`OutputSchema`) keeps it, as the protocol wants.
+- `IntelligenceMcpBridge.RunAsync` says who left first. It could say `ProgramLeft` of an agent whose last word the program closed at,
+  and `AgentLeft` of a program that closed while the agent was speaking.
+- Agents outside are told of every tool but those that publish that it does not go beyond the application (`OpenWorldHint`). Said
+  nothing of, a tool counted as one that does, and their person was asked about every call.
+
+### Added
+
+- OpenAI's own service takes images in a tool's answer, and a schema of the answer beside tools; the model's reasoning goes
+  back to it between requests.
+- `IntelligenceUsage.CacheWriteInputTokens`: what was written to the service's cache, which costs more than plain input. For
+  OpenAI and Claude.
+- `IntelligenceTransportException.ServiceCode` and `ServiceParameter`: the code of the service's refusal and the parameter it
+  named, also in the log. Its message is still never read.
+- `IntelligenceStreamAssembler.CallBroken`, for a provider of one's own.
+- **An MCP bridge that stays while the program is closed** (`IntelligenceMcpBridge.Absence`): it answers the agent in the
+  application's words, and hands it over to the program when that is opened, or opened again. Agents start their servers once,
+  so a program opened after them was not there for them. Off unless a host sets it.
+
 ## 3.3.0 (2026-12-27)
 
 **An assistant inside an application.** There was no 3.2. Nothing has to be rewritten. Two packages are new:

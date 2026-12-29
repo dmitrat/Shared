@@ -21,7 +21,7 @@ namespace OutWit.Shared.Intelligence.Mcp
         private const int BUFFER = 64 * 1024;
 
         // On a line of its own, whether or not the agent ended its last one.
-        private static readonly byte[] LAST_WORD = Encoding.UTF8.GetBytes($"\n{{\"jsonrpc\":\"2.0\",\"method\":\"{IntelligenceMcpTransport.LAST_WORD}\"}}\n");
+        internal static readonly byte[] LAST_WORD = Encoding.UTF8.GetBytes($"\n{{\"jsonrpc\":\"2.0\",\"method\":\"{IntelligenceMcpTransport.LAST_WORD}\"}}\n");
 
         #endregion
 
@@ -61,7 +61,8 @@ namespace OutWit.Shared.Intelligence.Mcp
 
         /// <summary>
         /// Carries two streams until one side leaves. Nothing is read from the agent before the program answers, so a host may
-        /// serve the agent itself when it is not running.
+        /// serve the agent itself when it is not running. With an <see cref="Absence"/> it ends when the agent leaves, and not
+        /// before.
         /// </summary>
         /// <param name="input">What the agent sends.</param>
         /// <param name="output">What the agent reads.</param>
@@ -71,6 +72,12 @@ namespace OutWit.Shared.Intelligence.Mcp
         {
             ArgumentNullException.ThrowIfNull(input);
             ArgumentNullException.ThrowIfNull(output);
+
+            if (Absence is not null)
+            {
+                await new IntelligenceMcpBridgeWaiting(m_name, Absence, Wait, Retry, input, output).RunAsync(cancellationToken).ConfigureAwait(false);
+                return IntelligenceMcpBridgeEnding.AgentLeft;
+            }
 
             await using var pipe = new NamedPipeClientStream(".", m_name, PipeDirection.InOut, IntelligenceMcpPipe.OPTIONS);
             try
@@ -87,25 +94,28 @@ namespace OutWit.Shared.Intelligence.Mcp
             }
 
             using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var sending = SendAsync(input, pipe, over.Token);
+            var said = new TaskCompletionSource();
+            _ = SendAsync(input, pipe, said, over.Token);
             var isRead = await ReceiveAsync(pipe, output, cancellationToken).ConfigureAwait(false);
-            var isSent = sending.IsCompleted;
+            var isSaid = said.Task.IsCompleted;
 
             // A read of the console cannot be taken back: it is left to the process's end.
             await over.CancelAsync().ConfigureAwait(false);
-            return isSent || !isRead ? IntelligenceMcpBridgeEnding.AgentLeft : IntelligenceMcpBridgeEnding.ProgramLeft;
+            return isSaid || !isRead ? IntelligenceMcpBridgeEnding.AgentLeft : IntelligenceMcpBridgeEnding.ProgramLeft;
         }
 
         #endregion
 
         #region Tools
 
-        // Ends with the agent's input, which the program is told of: the answers on their way still come.
-        private static async Task SendAsync(Stream input, NamedPipeClientStream pipe, CancellationToken cancellationToken)
+        // Ends with the agent's input, which the program is told of: the answers on their way still come. That the agent said all
+        // is noted before the program hears it, for it may close at that word; a sending that broke off is no agent that left.
+        private static async Task SendAsync(Stream input, NamedPipeClientStream pipe, TaskCompletionSource said, CancellationToken cancellationToken)
         {
             try
             {
                 await input.CopyToAsync(pipe, BUFFER, cancellationToken).ConfigureAwait(false);
+                said.TrySetResult();
                 await pipe.WriteAsync(LAST_WORD, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or OperationCanceledException or ObjectDisposedException)
@@ -149,8 +159,18 @@ namespace OutWit.Shared.Intelligence.Mcp
 
         #region Properties
 
-        /// <summary>How long the program is waited for.</summary>
+        /// <summary>How long the program is waited for: until the bridge gives up, or with an <see cref="Absence"/> until it answers the agent itself.</summary>
         public TimeSpan Wait { get; init; } = TimeSpan.FromSeconds(3);
+
+        /// <summary>
+        /// What the bridge says while the program is not open. With it the bridge stays for as long as the agent does: the
+        /// agent finds no tools and is answered in these words, and is told of the tools when the program comes, or comes back.
+        /// Null for a bridge that ends when the program is not there or leaves.
+        /// </summary>
+        public IntelligenceMcpAbsence? Absence { get; init; }
+
+        /// <summary>How often a bridge with an <see cref="Absence"/> looks for the program while it is not there.</summary>
+        public TimeSpan Retry { get; init; } = TimeSpan.FromSeconds(2);
 
         #endregion
     }

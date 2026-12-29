@@ -30,17 +30,23 @@ does: the revisions with a handshake (to 2025-11-25) and the one without (2026-0
 
 | `Effect` | read only | destructive | open world |
 |---|---|---|---|
-| `Read` | yes | | |
-| `Navigate`, `Visualize`, `Compute`, `Create` | no | no | |
-| `Modify`, `Delete` | no | yes | |
+| `Read` | yes | | no |
+| `Navigate`, `Visualize`, `Compute`, `Create` | no | no | no |
+| `Modify`, `Delete` | no | yes | no |
 | `Publish` | no | yes: what was sent is not taken back | yes |
+
+Open world is said of every tool, since a client takes silence for yes and asks its person about each such call. It goes by the
+effect alone: a tool that only reads, but reads from the web, is told as one that stays in the application.
 
 `IdempotentHint` is set for a tool whose `Replay` is `Idempotent`. A hint is for the client; what may run is decided by the
 host's policy. Deferred tools (`IsDeferred`) are listed with the others: how many of them its model reads is the client's to
 decide. A declared answer (`OutputSchema`) is listed when it is an object, which is what every revision of the protocol takes.
 
 **What a call answers.** The parts of the result in order: JSON as text, words, and an image with its description before it,
-for a model that does not see. One JSON object rides as structured content too. A call that did not succeed (refused, wrong
+for a model that does not see. One JSON object rides as structured content too, unless there is an image beside it: some
+clients (Codex, and ChatGPT over it) give their model the structured content alone when there is any, and the image would be
+lost. A tool that declares its answer keeps the structured content all the same, since clients refuse a declared answer without
+it: a tool that answers with images had better declare none. A call that did not succeed (refused, wrong
 arguments, a fault, not approved) is an error result in the words of the result, and the session goes on; a tool that is not
 there, or that `Offers` turns away, is an error of the protocol.
 
@@ -105,9 +111,39 @@ if (args is ["mcp"])
 - **Nothing else writes to the standard output** of the short process: the client reads it. Words for people go to the
   standard error.
 - **No window open.** The bridge waits three seconds (`Wait`) and ends as `NotRunning` without having read a word, so a program
-  that can work without a window may serve the agent itself then.
+  that can work without a window may serve the agent itself then. Or it stays: see below.
 - An agent that closes its input is still answered what it asked for, as a script does that writes its requests and reads what
   comes.
+
+### A bridge that waits for the window
+
+Many agents start their servers once, when they start themselves. A bridge that ends because no window is open, or because it was
+closed, is not started again until the agent is. With an `Absence` the bridge stays for as long as the agent does:
+
+```csharp
+var bridge = new IntelligenceMcpBridge("Reports")
+{
+    Absence = new IntelligenceMcpAbsence
+    {
+        Server = new IntelligenceMcpServerOptions { Name = "reports", Title = "Reports", Version = "4.2.0", Instructions = INSTRUCTIONS },
+        Message = "Open Reports, then ask again.",
+        NotAllowedMessage = "Reports runs as an administrator. Open it as usual."
+    }
+};
+await bridge.RunAsync(CancellationToken.None);      // AgentLeft, whenever that is
+```
+
+- **While no window is open** the bridge answers by itself: the agent is greeted, finds no tools, and a call is an error result in
+  the words of `Message`.
+- **When a window opens, or opens again,** the bridge finds it within two seconds (`Retry`), introduces the agent to it and tells the
+  agent that the list of tools changed. The agent greets nobody again. The program is told the same `Caller` as ever, with a new
+  `SessionId`: what a policy allowed for one session does not outlive the window.
+- **Give both ends the same `Server` words.** An agent is told who the server is and what to know of it once: by the window when it
+  is open at that moment, by the bridge when it is not.
+- **A call that was under way when the window closed** is answered with `InterruptedMessage`: that it may have been carried out.
+  The bridge never makes a call twice.
+- `NotAllowedMessage` is for a window that this agent cannot reach, as one that runs as an administrator.
+- An agent whose client does not heed `tools/list_changed` goes on with the list it read first, which is empty if it came first.
 
 ## What it does not do
 

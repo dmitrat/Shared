@@ -1,8 +1,8 @@
 # OutWit.Shared.Intelligence.Provider.OpenAI
 
-Any OpenAI-compatible Chat Completions service for OutWit hosts, behind the vendor-neutral contract of
-`OutWit.Shared.Intelligence.Providers`: OpenAI's own service, and the servers people run on their own machines.
-Plain HTTP, no vendor SDK.
+OpenAI's own service, and any server that copies its Chat Completions protocol, for OutWit hosts, behind the
+vendor-neutral contract of `OutWit.Shared.Intelligence.Providers`. Conversations go to OpenAI's own service over its
+Responses API (3.4.0); everything else goes over Chat Completions. Plain HTTP, no vendor SDK.
 
 | Service | Base URL | Key |
 |---|---|---|
@@ -23,13 +23,15 @@ Plain HTTP, no vendor SDK.
 - **The least thinking a model takes (1.1.1):** OpenAI's own models differ in it (gpt-5.1 and later `none`, gpt-5
   `minimal`, the o-series `low`), so a request with `Reasoning = None` that OpenAI's own service refuses (HTTP 400) is
   asked again with `minimal`, then `low`, then with no effort named (a model that does not think takes none); a
-  refusal of all four is the refusal. Any HTTP 400 moves to the next step, since the service's words are not read.
-  Other servers get `none` once.
+  refusal of all four is the refusal. Any HTTP 400 moves to the next step. Other servers get `none` once. This is
+  `SendAsync`; a conversation (below) moves on only when the service refused the effort itself.
 - **Retries** of 408, 409, 429, 5xx and dropped connections, as many as the connection allows, waiting what the
   service's `Retry-After` asks (at most 30 s) or 0.5 s doubling to 8 s. A refused request (other 4xx) and a timeout
   are not retried.
-- **Nothing leaks:** a failure carries a category and the HTTP status, never the service's body; logs carry metrics
-  (model, status, duration, tokens, a known finish reason), never content or the key. An answer envelope above 16 MB
+- **Nothing leaks:** a failure carries a category, the HTTP status and (3.4.0) the error's `code` and `param`
+  (`ServiceCode`, `ServiceParameter`), never the service's body or its message, which can repeat the request; what does
+  not look like a code is passed over. Logs carry metrics (model, status, duration, tokens, a known finish reason) and
+  that code, never content or the key. An answer envelope above 16 MB
   is not read.
 
 ## Use
@@ -48,7 +50,8 @@ prompt longer than it is cut by the server, not refused.
 
 ## Conversations and streams (1.2.0)
 
-The provider is also an `IIntelligenceStreamingProvider` over Chat Completions: a person's text and images, the model's
+The provider is also an `IIntelligenceStreamingProvider`: over Chat Completions for a compatible server, as this part
+says, and over the Responses API for OpenAI's own service, as the next one does. A person's text and images, the model's
 tool calls, each tool's answer as a `tool` message (a failed one marked `[error] `: the protocol has no flag), the tools
 as functions. A stream is asked again only before its answer began. OpenAI's own service is known to call tools; a
 compatible server's capabilities are unknown until the host states them. Images in a tool's answer are refused: the protocol has no
@@ -56,6 +59,31 @@ place for them, and the agent sends them in a message right after the answers. A
 a server sends without an id gets one of its own, unique in the conversation. An error said inside a stream fails it
 with its category (`rate_limit` as `Throttled`, `server_error` as `Unavailable`, any other as `Rejected`); a stream
 line longer than 4 MB is refused while it is read, and a body that breaks off after its headers is `Network`.
+
+## Conversations with OpenAI's own service (3.4.0)
+
+`ConverseAsync` and `StreamAsync` of a connection to `api.openai.com` go to `POST /responses`. OpenAI's present models
+refuse tools together with reasoning on Chat Completions, and some of them cannot be asked not to reason, so an assistant
+with tools got no answer there. `SendAsync` has no tools and stays where it was, and so does every compatible server.
+
+- **The service keeps nothing** (`store: false`): the model's reasoning comes back encrypted, travels in the message's
+  `Continuation`, and is given back before the text or the call it led to, with the `phase` of each text. Another
+  provider's reasoning is not sent. Should the service refuse to take its own back (`invalid_encrypted_content`), the turn
+  is asked once more without it, and the answer has `IsContinuationDropped`.
+- **The instructions go as the first message**, not in the field of their name: some models keep only messages in the
+  cache. The cache is on by itself, and writing to it costs more than plain input:
+  `IntelligenceConnection.IsPromptCached = false` turns it off, for conversations of one request.
+  `IntelligenceUsage.CachedInputTokens` and `CacheWriteInputTokens` say what was read and written.
+- **Images in a tool's answer, and a schema of the answer beside tools**, are taken. Schemas go with `strict: false`:
+  best effort, as before.
+- **Not sent:** a seed, which the service refuses. An output limit under 16 goes as 16, the least it takes; the limit
+  counts the reasoning too, so a small one can end an answer before its first word.
+- **The least thinking:** `Reasoning = None` is asked with `none`, `minimal`, `low` and at last with no effort named, moving
+  on only when the service refuses the effort (`reasoning.effort`); what a model took is remembered while the provider
+  lives, and its next request begins there. Any other refusal is not asked again.
+- **A refusal can come inside an accepted stream** (HTTP 200, then an error). Before anything of the answer came it is
+  thrown, as a refusal by status is, with `IsContextFull` for a conversation too long; `Started` is told only once the
+  answer began. After that it is the stream's `Failed`.
 
 ## The models and the reasons (3.3.0)
 
@@ -70,6 +98,11 @@ again with less effort; a model it does not have, `IsModelMissing`. A server tha
 
 The provider, its factory and its plugin stay in this package's root namespace; the contract's types moved by kind
 (`OutWit.Shared.Intelligence.Providers.Interfaces`, `.Model`, `.Exceptions`, `.Utils`).
+
+## 3.4.0
+
+OpenAI's own service over the Responses API, as above, and what a host may notice:
+[MIGRATION.md](https://github.com/dmitrat/Shared/blob/main/Intelligence/MIGRATION.md).
 
 ## 3.3.0
 

@@ -18,8 +18,8 @@ namespace OutWit.Shared.Intelligence.Http
     /// The HTTP of one connection: a request posted with the key read once, retried on a refused connection and on
     /// 408, 409, 429 and 5xx (honouring the service's Retry-After, never past 30 seconds), its answer read within a
     /// bound. A stream is retried only before its answer began: an answer once begun is never asked again. Vendor
-    /// error bodies never leave it: a failure carries a category, the status and what a provider told from its error's
-    /// beginning (<see cref="RefusalOf"/>). The source is shared by the providers over plain HTTP, compiled into each.
+    /// error bodies never leave it: a failure carries a category, the status, the error's code and parameter, and what a
+    /// provider told from its beginning (<see cref="RefusalOf"/>). The source is shared by the providers over plain HTTP, compiled into each.
     /// </summary>
     internal abstract class HttpTransport
     {
@@ -178,17 +178,20 @@ namespace OutWit.Shared.Intelligence.Http
                 using (timeout)
                 using (response)
                 {
-                    // Vendor error bodies can echo request content; only the status leaves this boundary, and what kind of
-                    // refusal it is.
+                    // Vendor error bodies can echo request content; only the status leaves this boundary, the words of the
+                    // protocol (HttpServiceError), and what kind of refusal it is.
                     if (IsTransient(status) && attempt < m_connection.MaximumRetries)
                     {
                         await m_delay(Shorter(RetryAfter(response), MAXIMUM_RETRY_AFTER) ?? Backoff(attempt), cancellationToken).ConfigureAwait(false);
                         continue;
                     }
 
-                    var refusal = await RefusalAsync(response, timeout.Token).ConfigureAwait(false);
+                    var (refusal, error) = await RefusalAsync(response, timeout.Token).ConfigureAwait(false);
+                    if (error.Code is not null || error.Parameter is not null)
+                        m_logger.LogInformation("The service refused the request: {Category}, code {ServiceCode}, parameter {ServiceParameter}", Classify(status), error.Code, error.Parameter);
+
                     throw new IntelligenceTransportException(label, Classify(status), status, RetryAfter(response),
-                        refusal == HttpRefusal.ContextFull, refusal == HttpRefusal.ModelMissing);
+                        refusal == HttpRefusal.ContextFull, refusal == HttpRefusal.ModelMissing) { ServiceCode = error.Code, ServiceParameter = error.Parameter };
                 }
             }
         }
@@ -225,14 +228,12 @@ namespace OutWit.Shared.Intelligence.Http
         /// <returns>The kind; <see cref="HttpRefusal.Other"/> when it says nothing more.</returns>
         protected abstract HttpRefusal RefusalOf(HttpStatusCode status, string error);
 
-        // An error that cannot be read says nothing more.
-        private async Task<HttpRefusal> RefusalAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        // An error that cannot be read says nothing more; a service that is down is not asked what it says.
+        private async Task<(HttpRefusal Refusal, HttpServiceError Error)> RefusalAsync(HttpResponseMessage response, CancellationToken cancellationToken)
         {
-            if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge)
-                return HttpRefusal.ContextFull;
-
-            if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.NotFound))
-                return HttpRefusal.Other;
+            var isTooLarge = response.StatusCode == HttpStatusCode.RequestEntityTooLarge;
+            if ((int)response.StatusCode >= 500)
+                return (HttpRefusal.Other, HttpServiceError.NONE);
 
             try
             {
@@ -243,11 +244,15 @@ namespace OutWit.Shared.Intelligence.Http
                 while (length < beginning.Length && (read = await stream.ReadAsync(beginning, length, beginning.Length - length, cancellationToken).ConfigureAwait(false)) > 0)
                     length += read;
 
-                return RefusalOf(response.StatusCode, Encoding.UTF8.GetString(beginning, 0, length));
+                var error = Encoding.UTF8.GetString(beginning, 0, length);
+                var refusal = isTooLarge ? HttpRefusal.ContextFull
+                    : response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound ? RefusalOf(response.StatusCode, error)
+                    : HttpRefusal.Other;
+                return (refusal, HttpServiceError.Read(error));
             }
             catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException)
             {
-                return HttpRefusal.Other;
+                return (isTooLarge ? HttpRefusal.ContextFull : HttpRefusal.Other, HttpServiceError.NONE);
             }
         }
 

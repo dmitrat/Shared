@@ -230,13 +230,14 @@ namespace OutWit.Shared.Intelligence.Provider.Anthropic
 
             // Every input token, those read from the cache and those written to it included, as every provider counts them.
             var read = Count(usage, "cache_read_input_tokens");
-            var input = Count(usage, "input_tokens") is { } fresh ? (int?)Math.Min((long)fresh + (read ?? 0) + (Count(usage, "cache_creation_input_tokens") ?? 0), int.MaxValue) : null;
+            var written = Count(usage, "cache_creation_input_tokens");
+            var input = Count(usage, "input_tokens") is { } fresh ? (int?)Math.Min((long)fresh + (read ?? 0) + (written ?? 0), int.MaxValue) : null;
             var spent = ConversationWireAnthropic.Compacted(usage);
             return new IntelligenceUsage
             {
                 InputTokens = input is { } asked ? (int)Math.Min(asked + spent.Input, int.MaxValue) : null,
                 OutputTokens = Count(usage, "output_tokens") is { } answered ? (int)Math.Min(answered + spent.Output, int.MaxValue) : null, CachedInputTokens = read,
-                ReasoningTokens = ConversationWireAnthropic.Thought(usage)
+                CacheWriteInputTokens = written, ReasoningTokens = ConversationWireAnthropic.Thought(usage)
             };
         }
 

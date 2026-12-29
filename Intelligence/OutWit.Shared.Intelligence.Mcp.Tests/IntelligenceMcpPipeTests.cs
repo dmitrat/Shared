@@ -1,13 +1,12 @@
 using System.Diagnostics;
-using System.IO.Pipelines;
 using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
-using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using OutWit.Shared.Intelligence.Mcp.Model;
+using OutWit.Shared.Intelligence.Mcp.Tests.Fakes;
 using OutWit.Shared.Intelligence.Tools.Model;
 
 namespace OutWit.Shared.Intelligence.Mcp.Tests;
@@ -17,45 +16,8 @@ namespace OutWit.Shared.Intelligence.Mcp.Tests;
 /// and its server, all of it as it runs, but in one process.
 /// </summary>
 [TestFixture]
-public class IntelligenceMcpPipeTests : IntelligenceMcpTestsBase
+public class IntelligenceMcpPipeTests : IntelligenceMcpPipeTestsBase
 {
-    #region Constants
-
-    private static readonly TimeSpan RETRY = TimeSpan.FromMilliseconds(100);
-
-    #endregion
-
-    #region Fields
-
-    private readonly List<(CancellationTokenSource Close, Task Listening)> m_windows = [];
-
-    private string m_program = null!;
-
-    #endregion
-
-    #region Initialization
-
-    [SetUp]
-    public void Setup()
-    {
-        m_program = $"Reports {Guid.NewGuid():N}";
-    }
-
-    [TearDown]
-    public async Task TearDown()
-    {
-        foreach (var window in m_windows)
-        {
-            await window.Close.CancelAsync();
-            await window.Listening.WaitAsync(SOON);
-            window.Close.Dispose();
-        }
-
-        m_windows.Clear();
-    }
-
-    #endregion
-
     #region Session Tests
 
     [Test]
@@ -124,10 +86,28 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpTestsBase
 
         var (_, lines) = await ScriptAsync("""{"name":"long","arguments":{},"_meta":{"progressToken":"p"}}""");
 
-        var told = lines.Skip(1).Select(line => Element(line)).ToList();
+        // The answer to the greeting may come anywhere: a script does not wait for it.
+        var told = lines.Select(line => Element(line)).Where(line => !line.TryGetProperty("id", out var id) || id.GetInt32() != 1).ToList();
         Assert.That(told, Has.Count.EqualTo(STEPS + 1));
         Assert.That(told.Take(STEPS).Select(line => line.GetProperty("params").GetProperty("message").GetString()), Is.EqualTo(Enumerable.Range(1, STEPS).Select(step => $"step {step}")));
         Assert.That(told[^1].TryGetProperty("result", out _), Is.True, "the answer is the last word of a call");
+    }
+
+    [Test]
+    public async Task WhoLeftFirstIsSaidRightTest()
+    {
+        const int TIMES = 100;
+        var endings = new List<(IntelligenceMcpBridgeEnding OfAgent, IntelligenceMcpBridgeEnding OfProgram)>();
+        for (var time = 0; time < TIMES; time++)
+        {
+            // This program closes the moment it hears the agent's last word; that one closes on an agent that speaks still.
+            var agentLeaves = await VisitAsync(new MemoryStream("one line"u8.ToArray()), said => said.Contains(IntelligenceMcpTransport.LAST_WORD));
+            var programLeaves = await VisitAsync(new TalkativeInput(), said => said.Length > 0);
+            endings.Add((agentLeaves, programLeaves));
+        }
+
+        Assert.That(endings.Count(ending => ending.OfAgent == IntelligenceMcpBridgeEnding.AgentLeft), Is.EqualTo(TIMES));
+        Assert.That(endings.Count(ending => ending.OfProgram == IntelligenceMcpBridgeEnding.ProgramLeft), Is.EqualTo(TIMES));
     }
 
     [Test]
@@ -206,7 +186,7 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpTestsBase
         for (var agent = 0; agent < 3; agent++)
         {
             // Connected and gone without a word, as a process that is killed.
-            await using var pipe = new NamedPipeClientStream(".", IntelligenceMcpPipe.NameOf(m_program), PipeDirection.InOut, IntelligenceMcpPipe.OPTIONS);
+            await using var pipe = new NamedPipeClientStream(".", IntelligenceMcpPipe.NameOf(Program), PipeDirection.InOut, IntelligenceMcpPipe.OPTIONS);
             await pipe.ConnectAsync(SOON, CancellationToken.None);
         }
 
@@ -225,7 +205,7 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpTestsBase
         var input = new MemoryStream([1, 2, 3]);
         var watch = Stopwatch.StartNew();
 
-        var ending = await new IntelligenceMcpBridge(m_program) { Wait = TimeSpan.FromMilliseconds(300) }.RunAsync(input, new MemoryStream(), CancellationToken.None).WaitAsync(SOON);
+        var ending = await new IntelligenceMcpBridge(Program) { Wait = TimeSpan.FromMilliseconds(300) }.RunAsync(input, new MemoryStream(), CancellationToken.None).WaitAsync(SOON);
 
         Assert.That(ending, Is.EqualTo(IntelligenceMcpBridgeEnding.NotRunning));
         Assert.That(input.Position, Is.Zero, "the host may still serve the agent itself");
@@ -269,7 +249,7 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpTestsBase
     {
         await OpenAsync();
 
-        var ending = await new IntelligenceMcpBridge(m_program + " (test)") { Wait = TimeSpan.FromMilliseconds(200) }.RunAsync(new MemoryStream(), new MemoryStream(), CancellationToken.None);
+        var ending = await new IntelligenceMcpBridge(Program + " (test)") { Wait = TimeSpan.FromMilliseconds(200) }.RunAsync(new MemoryStream(), new MemoryStream(), CancellationToken.None);
 
         Assert.That(ending, Is.EqualTo(IntelligenceMcpBridgeEnding.NotRunning));
     }
@@ -289,7 +269,7 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpTestsBase
     public async Task OnlyTheSameUserOpensThePipeTest()
     {
         await OpenAsync();
-        await using var pipe = new NamedPipeClientStream(".", IntelligenceMcpPipe.NameOf(m_program), PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
+        await using var pipe = new NamedPipeClientStream(".", IntelligenceMcpPipe.NameOf(Program), PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
         await pipe.ConnectAsync(SOON, CancellationToken.None);
 
         var rules = pipe.GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier));
@@ -303,23 +283,22 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpTestsBase
 
     #region Tools
 
-    private (IntelligenceMcpListener Listener, CancellationTokenSource Close, Task Listening) Open(IntelligenceMcpServerOptions? options = null)
-    {
-        var listener = new IntelligenceMcpListener(Server(options), m_program) { Retry = RETRY };
-        var close = new CancellationTokenSource();
-        var listening = Task.Run(() => listener.RunAsync(close.Token));
-        m_windows.Add((close, listening));
-        return (listener, close, listening);
-    }
-
-    private async Task<(IntelligenceMcpListener Listener, CancellationTokenSource Close, Task Listening)> OpenAsync(IntelligenceMcpServerOptions? options = null)
-    {
-        var window = Open(options);
-        await WaitAsync(() => window.Listener.IsListening);
-        return window;
-    }
-
     // A script: it writes everything it has to say, closes its input and reads what comes.
+    // A bridge to a program that is nothing but a door: it closes as soon as it has heard enough.
+    private async Task<IntelligenceMcpBridgeEnding> VisitAsync(Stream input, Func<string, bool> isEnough)
+    {
+        var name = $"{Program} {Guid.NewGuid():N}";
+        await using var door = new NamedPipeServerStream(IntelligenceMcpPipe.NameOf(name), PipeDirection.InOut, 1, PipeTransmissionMode.Byte, IntelligenceMcpPipe.OPTIONS);
+        var bridge = new IntelligenceMcpBridge(name).RunAsync(input, Stream.Null, CancellationToken.None);
+        await door.WaitForConnectionAsync().WaitAsync(SOON);
+        var (said, buffer) = (new StringBuilder(), new byte[4096]);
+        while (!isEnough(said.ToString()))
+            said.Append(Encoding.UTF8.GetString(buffer, 0, await door.ReadAsync(buffer).AsTask().WaitAsync(SOON)));
+
+        await door.DisposeAsync();
+        return await bridge.WaitAsync(SOON);
+    }
+
     private async Task<(IntelligenceMcpBridgeEnding Ending, string[] Lines)> ScriptAsync(string call)
     {
         var requests = string.Join("\n",
@@ -327,22 +306,8 @@ public class IntelligenceMcpPipeTests : IntelligenceMcpTestsBase
             """{"jsonrpc":"2.0","method":"notifications/initialized"}""",
             $$"""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{call}}}""");
         var output = new MemoryStream();
-        var ending = await new IntelligenceMcpBridge(m_program).RunAsync(new MemoryStream(Encoding.UTF8.GetBytes(requests)), output, CancellationToken.None).WaitAsync(SOON);
+        var ending = await new IntelligenceMcpBridge(Program).RunAsync(new MemoryStream(Encoding.UTF8.GetBytes(requests)), output, CancellationToken.None).WaitAsync(SOON);
         return (ending, Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries));
-    }
-
-    private async Task<(McpClient Client, Task<IntelligenceMcpBridgeEnding> Bridge, Func<Task> LeaveAsync)> ArriveAsync()
-    {
-        var (input, output) = (new Pipe(), new Pipe());
-        var bridge = Task.Run(async () =>
-        {
-            var ending = await new IntelligenceMcpBridge(m_program).RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), CancellationToken.None);
-            await output.Writer.CompleteAsync();
-            return ending;
-        });
-        var client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-            new McpClientOptions { ClientInfo = new Implementation { Name = "outside-agent", Version = "1.0" } });
-        return (client, bridge, async () => await input.Writer.CompleteAsync());
     }
 
     #endregion

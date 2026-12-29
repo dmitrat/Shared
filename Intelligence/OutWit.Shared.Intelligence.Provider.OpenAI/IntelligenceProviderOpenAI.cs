@@ -24,7 +24,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
     /// <summary>
     /// Sends structured requests to an OpenAI-compatible Chat Completions service and reports the answer or a
     /// categorized failure: OpenAI's own service, or a server people run themselves (Ollama, LM Studio, vLLM,
-    /// llama.cpp). The key is optional; vendor error bodies and the key never leave it, logs carry metrics only.
+    /// llama.cpp). A conversation goes to OpenAI's own service over its Responses API. The key is optional; vendor error bodies and the key never leave it, logs carry metrics only.
     /// </summary>
     public sealed class IntelligenceProviderOpenAI : IIntelligenceStreamingProvider, IIntelligenceModelCatalog
     {
@@ -76,7 +76,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             (IntelligenceCapability.Conversation, IntelligenceCapabilityState.Supported), (IntelligenceCapability.Streaming, IntelligenceCapabilityState.Supported),
             (IntelligenceCapability.ToolCalling, IntelligenceCapabilityState.Supported), (IntelligenceCapability.ParallelToolCalls, IntelligenceCapabilityState.Supported),
             (IntelligenceCapability.ToolChoice, IntelligenceCapabilityState.Supported), (IntelligenceCapability.StructuredOutput, IntelligenceCapabilityState.Supported),
-            (IntelligenceCapability.StructuredOutputWithTools, IntelligenceCapabilityState.Unsupported), (IntelligenceCapability.ImageToolResults, IntelligenceCapabilityState.Unsupported));
+            (IntelligenceCapability.StructuredOutputWithTools, IntelligenceCapabilityState.Supported), (IntelligenceCapability.ImageToolResults, IntelligenceCapabilityState.Supported));
 
         private static readonly IntelligenceCapabilities COMPATIBLE_CAPABILITIES = IntelligenceCapabilities.Known(
             (IntelligenceCapability.Conversation, IntelligenceCapabilityState.Supported), (IntelligenceCapability.Streaming, IntelligenceCapabilityState.Supported),
@@ -87,7 +87,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         // OpenAI's own models differ in the least thinking they take: gpt-5.1 and later none, gpt-5 minimal, the
         // o-series low, and a model that does not think takes no effort at all. A request for none that one of them
         // refuses is asked again with the next.
-        private static readonly string?[] LEAST_EFFORTS = ["none", "minimal", "low", null];
+        internal static readonly string?[] LEAST_EFFORTS = ["none", "minimal", "low", null];
 
         #endregion
 
@@ -96,6 +96,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
         private readonly IntelligenceConnection m_connection;
         private readonly ILogger m_logger;
         private readonly TransportOpenAI m_transport;
+        private readonly ResponsesClientOpenAI m_responses;
 
         #endregion
 
@@ -121,6 +122,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             m_logger = logger ?? NullLogger.Instance;
             m_transport = new TransportOpenAI(m_connection, keys ?? throw new ArgumentNullException(nameof(keys)),
                 client ?? throw new ArgumentNullException(nameof(client)), m_logger, delay ?? throw new ArgumentNullException(nameof(delay)), maximumResponseBytes);
+            m_responses = new ResponsesClientOpenAI(m_transport, BaseUrl(), m_connection.IsPromptCached, m_logger);
         }
 
         #endregion
@@ -175,7 +177,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             return body.ToJsonString();
         }
 
-        private static string EffortOf(IntelligenceReasoning reasoning) => reasoning switch
+        internal static string EffortOf(IntelligenceReasoning reasoning) => reasoning switch
         {
             IntelligenceReasoning.None => "none",
             IntelligenceReasoning.Low => "low",
@@ -183,6 +185,12 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             IntelligenceReasoning.High => "high",
             _ => throw new ArgumentOutOfRangeException(nameof(reasoning), reasoning, "a reasoning that sends no effort")
         };
+
+        // The effort a compatible server is asked with; null to name none.
+        private static string? NamedEffortOf(IntelligenceReasoning reasoning)
+        {
+            return reasoning == IntelligenceReasoning.Default ? null : EffortOf(reasoning);
+        }
 
         private IntelligenceResponse Response(string text, string? label)
         {
@@ -257,7 +265,7 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             if (reasoning == IntelligenceReasoning.Default)
                 return [null];
 
-            return reasoning == IntelligenceReasoning.None && IsOpenAI() ? LEAST_EFFORTS : [EffortOf(reasoning)];
+            return reasoning == IntelligenceReasoning.None && IsOpenAI() ? LEAST_EFFORTS : [NamedEffortOf(reasoning)];
         }
 
         private async Task<T> WithLeastAsync<T>(IReadOnlyList<string?> efforts, Func<string?, Task<T>> ask)
@@ -341,8 +349,11 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
                 m_logger.LogInformation("Conversation turn started: model {Model}, {Messages} messages, {Tools} tools", model, request.Messages.Count, request.Tools.Count);
                 try
                 {
-                    var text = await WithLeastAsync(EffortsOf(request.Reasoning), effort =>
-                        m_transport.PostAsync(request.Label, BaseUrl() + CHAT, ConversationWireOpenAI.Body(request, model, IsOpenAI(), effort, stream: false), cancellationToken)).ConfigureAwait(false);
+                    if (IsOpenAI())
+                        return await m_responses.ConverseAsync(request, model, cancellationToken).ConfigureAwait(false);
+
+                    var text = await m_transport.PostAsync(request.Label, BaseUrl() + CHAT, ConversationWireOpenAI.Body(request, model, NamedEffortOf(request.Reasoning), stream: false),
+                        cancellationToken).ConfigureAwait(false);
                     return ConversationWireOpenAI.Response(text, request.Label);
                 }
                 catch (IntelligenceEnvelopeException exception) when (exception.Label is null && request.Label is not null)
@@ -365,9 +376,17 @@ namespace OutWit.Shared.Intelligence.Provider.OpenAI
             var model = Prepare(request);
             m_logger.LogInformation("Streamed turn started: model {Model}, {Messages} messages, {Tools} tools", model, request.Messages.Count, request.Tools.Count);
 
+            if (IsOpenAI())
+            {
+                await foreach (var item in m_responses.StreamAsync(request, model, cancellationToken).ConfigureAwait(false))
+                    yield return item;
+
+                yield break;
+            }
+
             // Asked again only while no answer began: an answer once begun is never asked twice.
-            using var answer = await WithLeastAsync(EffortsOf(request.Reasoning), effort =>
-                m_transport.OpenStreamAsync(request.Label, BaseUrl() + CHAT, ConversationWireOpenAI.Body(request, model, IsOpenAI(), effort, stream: true), cancellationToken)).ConfigureAwait(false);
+            using var answer = await m_transport.OpenStreamAsync(request.Label, BaseUrl() + CHAT,
+                ConversationWireOpenAI.Body(request, model, NamedEffortOf(request.Reasoning), stream: true), cancellationToken).ConfigureAwait(false);
             var stream = await answer.Response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             var assembler = new IntelligenceStreamAssembler(request.CorrelationId);
             await foreach (var item in StreamReaderOpenAI.ReadAsync(stream, assembler, answer.Timeout, m_transport.RequestTimeout, m_transport.MaximumResponseBytes, cancellationToken).ConfigureAwait(false))

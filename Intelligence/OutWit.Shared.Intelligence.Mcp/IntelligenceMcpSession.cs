@@ -69,7 +69,8 @@ namespace OutWit.Shared.Intelligence.Mcp
             var changes = m_changes.TellAsync(served.Token);
             try
             {
-                await using var server = McpServer.Create(client, Protocol(), m_loggers);
+                var handlers = new McpServerHandlers { ListToolsHandler = ListAsync, CallToolHandler = CallAsync };
+                await using var server = McpServer.Create(client, Protocol(m_options, handlers, m_changes.Signal), m_loggers);
                 await server.RunAsync(session.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (session.IsCancellationRequested)
@@ -84,26 +85,33 @@ namespace OutWit.Shared.Intelligence.Mcp
             }
         }
 
-        #endregion
-
-        #region Tools
-
-        private McpServerOptions Protocol()
+        /// <summary>
+        /// A server as the protocol's own has it.
+        /// </summary>
+        /// <param name="options">Who the server is.</param>
+        /// <param name="handlers">Its listing and its calls.</param>
+        /// <param name="signal">Says that the list changed.</param>
+        /// <returns>The options.</returns>
+        public static McpServerOptions Protocol(IntelligenceMcpServerOptions options, McpServerHandlers handlers, IntelligenceMcpChanges.Collection signal)
         {
             return new McpServerOptions
             {
                 ServerInfo = new Implementation
                 {
-                    Name = m_options.Name,
-                    Title = string.IsNullOrWhiteSpace(m_options.Title) ? m_options.Name : m_options.Title,
-                    Version = string.IsNullOrWhiteSpace(m_options.Version) ? "0.0.0" : m_options.Version
+                    Name = options.Name,
+                    Title = string.IsNullOrWhiteSpace(options.Title) ? options.Name : options.Title,
+                    Version = string.IsNullOrWhiteSpace(options.Version) ? "0.0.0" : options.Version
                 },
-                ServerInstructions = string.IsNullOrWhiteSpace(m_options.Instructions) ? null : m_options.Instructions,
+                ServerInstructions = string.IsNullOrWhiteSpace(options.Instructions) ? null : options.Instructions,
                 Capabilities = new ServerCapabilities { Tools = new ToolsCapability { ListChanged = true } },
-                Handlers = new McpServerHandlers { ListToolsHandler = ListAsync, CallToolHandler = CallAsync },
-                ToolCollection = m_changes.Signal
+                Handlers = handlers,
+                ToolCollection = signal
             };
         }
+
+        #endregion
+
+        #region Tools
 
         private ValueTask<ListToolsResult> ListAsync(RequestContext<ListToolsRequestParams> request, CancellationToken cancellationToken)
         {
@@ -130,12 +138,12 @@ namespace OutWit.Shared.Intelligence.Mcp
 
             // Steps are told to a client that asked for them, by the token it gave, and every one of them before the answer.
             if (parameters.ProgressToken is not { } token)
-                return IntelligenceMcpTools.Answer(await m_calls.RunAsync(call, null, cancellationToken).ConfigureAwait(false));
+                return IntelligenceMcpTools.Answer(tool.Definition, await m_calls.RunAsync(call, null, cancellationToken).ConfigureAwait(false));
 
             var progress = new IntelligenceMcpProgress(step => request.Server.NotifyProgressAsync(token, step, cancellationToken: cancellationToken));
             try
             {
-                return IntelligenceMcpTools.Answer(await m_calls.RunAsync(call, progress, cancellationToken).ConfigureAwait(false));
+                return IntelligenceMcpTools.Answer(tool.Definition, await m_calls.RunAsync(call, progress, cancellationToken).ConfigureAwait(false));
             }
             finally
             {
